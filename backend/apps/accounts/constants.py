@@ -1,0 +1,38 @@
+"""Role definitions, kept free of model imports so any module can use them."""
+
+from django.db import models
+
+
+class Role(models.TextChoices):
+    PRINCIPAL = "principal", "Principal"
+    ADMIN = "admin", "School Admin"
+    ACCOUNTANT = "accountant", "Accountant"
+    CLASS_TEACHER = "class_teacher", "Class Teacher"
+    SUBJECT_TEACHER = "subject_teacher", "Subject Teacher"
+    PARENT = "parent", "Parent"
+
+
+#: Roles permitted to change school-wide configuration.
+CONFIGURATION_ROLES = (Role.PRINCIPAL, Role.ADMIN)
+
+#: Roles permitted to upload marks or exam attendance.
+MARK_ENTRY_ROLES = (Role.SUBJECT_TEACHER, Role.CLASS_TEACHER, Role.ADMIN, Role.PRINCIPAL)
+
+#: Roles permitted to resolve flagged discrepancies.
+RESOLUTION_ROLES = (Role.CLASS_TEACHER, Role.ADMIN, Role.PRINCIPAL)
+
+#: Roles permitted to record fee payments.
+FEE_ROLES = (Role.ACCOUNTANT, Role.ADMIN, Role.PRINCIPAL)
+
+#: Only the principal may override a failed eligibility check or publish
+#: results. Both actions are recorded in the audit log.
+OVERRIDE_ROLES = (Role.PRINCIPAL,)
+
+#: Roles that belong to school staff rather than parents.
+STAFF_ROLES = (
+    Role.PRINCIPAL,
+    Role.ADMIN,
+    Role.ACCOUNTANT,
+    Role.CLASS_TEACHER,
+    Role.SUBJECT_TEACHER,
+)

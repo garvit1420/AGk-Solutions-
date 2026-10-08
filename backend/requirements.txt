@@ -1,0 +1,22 @@
+Django==5.2.17
+
+# REST API consumed by the React frontend
+djangorestframework==3.16.1
+
+# Configuration
+django-environ==0.12.0
+
+# Database (PostgreSQL driver; SQLite needs nothing extra)
+psycopg[binary]==3.2.9
+
+# Password hashing (stronger than Django's default PBKDF2)
+argon2-cffi==25.1.0
+
+# Spreadsheet ingestion
+openpyxl==3.1.5
+
+# Image fields (school logos)
+Pillow==12.3.0
+
+# Static files in production
+whitenoise==6.12.0

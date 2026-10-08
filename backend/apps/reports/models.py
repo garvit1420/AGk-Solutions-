@@ -1,0 +1,107 @@
+"""Computed results, stored once validation is clean.
+
+Totals and grades are recalculated from marks and written here as a snapshot.
+Keeping a snapshot rather than computing on every view matters because a
+published report card must not change silently if a grade band is edited later:
+what was issued to a parent stays on record exactly as issued.
+"""
+
+from decimal import Decimal
+
+from django.db import models
+
+from apps.core.models import TenantModel
+
+
+class TermResult(TenantModel):
+    """One student's consolidated result for one term."""
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PUBLISHED = "published", "Published"
+        WITHHELD = "withheld", "Withheld"
+
+    class Outcome(models.TextChoices):
+        PASS = "pass", "Pass"
+        FAIL = "fail", "Fail"
+        INCOMPLETE = "incomplete", "Incomplete"
+
+    academic_year = models.ForeignKey(
+        "schools.AcademicYear", on_delete=models.CASCADE, related_name="term_results"
+    )
+    enrolment = models.ForeignKey(
+        "schools.Enrolment", on_delete=models.CASCADE, related_name="term_results"
+    )
+    term = models.ForeignKey(
+        "academics.Term", on_delete=models.CASCADE, related_name="term_results"
+    )
+
+    total_obtained = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0"))
+    total_max = models.DecimalField(max_digits=8, decimal_places=2, default=Decimal("0"))
+    percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
+    grade = models.CharField(max_length=5, blank=True)
+    outcome = models.CharField(
+        max_length=20, choices=Outcome.choices, default=Outcome.INCOMPLETE
+    )
+    subjects_failed = models.PositiveSmallIntegerField(default=0)
+
+    attendance_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True
+    )
+    class_teacher_remark = models.TextField(blank=True)
+
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+    withheld_reason = models.CharField(max_length=255, blank=True)
+    published_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="results_published",
+    )
+    published_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["enrolment__section", "enrolment__roll_number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "enrolment", "term"],
+                name="one_term_result_per_student_per_term",
+            )
+        ]
+        indexes = [models.Index(fields=["school", "term", "status"])]
+
+    def __str__(self):
+        return f"{self.enrolment.student.full_name} - {self.term.name}: {self.percent}%"
+
+
+class SubjectResult(TenantModel):
+    """One row of a report card: the student's standing in one subject."""
+
+    term_result = models.ForeignKey(
+        TermResult, on_delete=models.CASCADE, related_name="subject_results"
+    )
+    subject = models.ForeignKey(
+        "academics.Subject", on_delete=models.PROTECT, related_name="subject_results"
+    )
+
+    marks_obtained = models.DecimalField(
+        max_digits=7, decimal_places=2, null=True, blank=True
+    )
+    marks_max = models.DecimalField(max_digits=7, decimal_places=2, default=Decimal("0"))
+    percent = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    grade = models.CharField(max_length=5, blank=True)
+    is_pass = models.BooleanField(default=True)
+    was_absent = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["subject__display_order", "subject__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "term_result", "subject"],
+                name="one_subject_result_per_report",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.subject.name}: {self.marks_obtained}/{self.marks_max}"

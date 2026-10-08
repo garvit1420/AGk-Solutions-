@@ -1,0 +1,60 @@
+"""Append-only audit trail.
+
+Marks and eligibility decisions affect a child's record, so every change to
+them is logged with who made it, when, and from where. Rows are written once
+and never updated or deleted; that property is what makes the log worth
+anything, so :meth:`AuditLog.save` refuses to modify an existing row.
+"""
+
+from django.db import models
+
+from apps.core.models import TenantModel
+
+
+class AuditLog(TenantModel):
+    class Action(models.TextChoices):
+        MARKS_UPLOADED = "marks_uploaded", "Marks Uploaded"
+        MARKS_CHANGED = "marks_changed", "Marks Changed"
+        ATTENDANCE_RECORDED = "attendance_recorded", "Exam Attendance Recorded"
+        DISCREPANCY_RESOLVED = "discrepancy_resolved", "Discrepancy Resolved"
+        ELIGIBILITY_OVERRIDDEN = "eligibility_overridden", "Eligibility Overridden"
+        PAYMENT_RECORDED = "payment_recorded", "Payment Recorded"
+        RESULT_PUBLISHED = "result_published", "Result Published"
+        SCHEME_CHANGED = "scheme_changed", "Exam Scheme Changed"
+        LOGIN_FAILED = "login_failed", "Failed Login Attempt"
+
+    actor = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="audit_entries",
+    )
+    action = models.CharField(max_length=40, choices=Action.choices, db_index=True)
+    summary = models.CharField(max_length=300)
+
+    # The affected row is referenced loosely rather than by foreign key, so
+    # deleting that row cannot erase its history.
+    target_model = models.CharField(max_length=60, blank=True)
+    target_id = models.CharField(max_length=40, blank=True)
+
+    before = models.JSONField(default=dict, blank=True)
+    after = models.JSONField(default=dict, blank=True)
+
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+        indexes = [
+            models.Index(fields=["school", "-created_at"]),
+            models.Index(fields=["school", "target_model", "target_id"]),
+        ]
+
+    def __str__(self):
+        return f"{self.created_at:%Y-%m-%d %H:%M} {self.action} by {self.actor}"
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None:
+            raise ValueError("Audit entries are append-only and cannot be modified.")
+        super().save(*args, **kwargs)

@@ -1,0 +1,44 @@
+"""Tenant-scoped viewset bases.
+
+Every API viewset that serves school data should extend
+:class:`TenantScopedViewSet`. It narrows the queryset to the requesting user's
+school and stamps that school onto anything created, so neither a guessed
+primary key nor a tampered request body can cross the tenant boundary.
+"""
+
+from rest_framework import viewsets
+
+from apps.core.tenancy import school_of
+
+from .permissions import CanConfigureSchool, HasSchool
+
+
+class TenantScopedViewSet(viewsets.ModelViewSet):
+    permission_classes = [HasSchool]
+
+    def get_queryset(self):
+        # Narrowing here also scopes detail routes, because DRF's object lookup
+        # filters this same queryset. A row belonging to another school returns
+        # 404 rather than leaking its existence.
+        return super().get_queryset().for_school(school_of(self.request))
+
+    def perform_create(self, serializer):
+        # The school comes from the authenticated user, never from the payload,
+        # so a client cannot create rows under a different school.
+        serializer.save(school=school_of(self.request))
+
+
+class ConfigurableResourceViewSet(TenantScopedViewSet):
+    """Readable by any school user; writable only by admins and the principal."""
+
+    def get_permissions(self):
+        if self.action in ("list", "retrieve"):
+            return [HasSchool()]
+        return [CanConfigureSchool()]
+
+
+class TenantReadOnlyViewSet(viewsets.ReadOnlyModelViewSet):
+    permission_classes = [HasSchool]
+
+    def get_queryset(self):
+        return super().get_queryset().for_school(school_of(self.request))
