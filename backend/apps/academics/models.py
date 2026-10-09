@@ -198,15 +198,19 @@ class GradeScale(TenantModel):
         return self.name
 
     def band_for(self, percent):
-        """Returns the band containing ``percent``, or None if no band matches."""
+        """Returns the band for ``percent``: the one with the highest minimum
+        the score reaches.
+
+        Bands are written as whole numbers (81-90, 91-100), but scores are
+        fractional. Matching on ``max_percent`` would give 90.5% no grade at
+        all, so only the lower bound decides, as boards grade in practice.
+        """
         if percent is None:
             return None
         value = Decimal(str(percent))
-        return (
-            self.bands.filter(min_percent__lte=value, max_percent__gte=value)
-            .order_by("-min_percent")
-            .first()
-        )
+        if value < 0 or value > 100:
+            return None
+        return self.bands.filter(min_percent__lte=value).order_by("-min_percent").first()
 
     def grade_for(self, percent):
         band = self.band_for(percent)

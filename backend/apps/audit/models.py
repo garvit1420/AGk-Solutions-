@@ -58,3 +58,6 @@ class AuditLog(TenantModel):
         if self.pk is not None:
             raise ValueError("Audit entries are append-only and cannot be modified.")
         super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise ValueError("Audit entries are append-only and cannot be deleted.")

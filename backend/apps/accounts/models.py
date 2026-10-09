@@ -27,7 +27,14 @@ phone_validator = RegexValidator(
 class UserManager(DjangoUserManager):
     def create_staff_user(self, school, role, short_username, password=None, **extra):
         """Creates a school user with a username namespaced to their school."""
-        username = f"{school.code}.{slugify(short_username)}"
+        short = slugify(short_username)
+        if not short:
+            # slugify drops non-Latin letters, so "राम" would otherwise become
+            # the bare username "<school>." and collide with the next one.
+            raise ValueError(
+                "Username must contain English letters or digits, e.g. 'ram' or 'teacher1'."
+            )
+        username = f"{school.code}.{short}"
         return self.create_user(
             username=username, password=password, school=school, role=role, **extra
         )

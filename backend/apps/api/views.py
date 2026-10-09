@@ -25,9 +25,9 @@ from apps.core.tenancy import school_of
 
 
 def _client_ip(request):
-    forwarded = request.META.get("HTTP_X_FORWARDED_FOR", "")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    # X-Forwarded-For is deliberately ignored: any client can set it, so
+    # trusting it would let an attacker write a fake IP into the audit log.
+    # Behind a reverse proxy, configure the proxy to set REMOTE_ADDR instead.
     return request.META.get("REMOTE_ADDR")
 
 

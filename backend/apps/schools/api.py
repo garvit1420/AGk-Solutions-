@@ -11,12 +11,6 @@ from .serializers import (
     StudentSerializer,
 )
 
-# Deleting a student or enrolment cascades into marks and results, destroying a
-# child's academic history. These records are deactivated instead, so the
-# DELETE verb is not offered for them at all.
-NO_DELETE = ["get", "post", "put", "patch", "head", "options"]
-
-
 class AcademicYearViewSet(ConfigurableResourceViewSet):
     queryset = AcademicYear.objects.all()
     serializer_class = AcademicYearSerializer
@@ -28,8 +22,16 @@ class ClassLevelViewSet(ConfigurableResourceViewSet):
 
 
 class SectionViewSet(ConfigurableResourceViewSet):
+    # Counts only this year's active students; enrolments from past years and
+    # students who have left stay attached to the section for history.
     queryset = Section.objects.select_related("class_level", "class_teacher").annotate(
-        student_count=Count("enrolments")
+        student_count=Count(
+            "enrolments",
+            filter=Q(
+                enrolments__status=Enrolment.Status.ACTIVE,
+                enrolments__academic_year__is_current=True,
+            ),
+        )
     )
     serializer_class = SectionSerializer
 
@@ -44,7 +46,6 @@ class SectionViewSet(ConfigurableResourceViewSet):
 class StudentViewSet(ConfigurableResourceViewSet):
     queryset = Student.objects.all()
     serializer_class = StudentSerializer
-    http_method_names = NO_DELETE
 
     def get_queryset(self):
         queryset = super().get_queryset()
@@ -68,7 +69,6 @@ class StudentViewSet(ConfigurableResourceViewSet):
 class EnrolmentViewSet(ConfigurableResourceViewSet):
     queryset = Enrolment.objects.select_related("student", "section", "section__class_level")
     serializer_class = EnrolmentSerializer
-    http_method_names = NO_DELETE
 
     def get_queryset(self):
         queryset = super().get_queryset()

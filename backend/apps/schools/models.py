@@ -172,7 +172,7 @@ class Student(TenantModel):
     is_active = models.BooleanField(default=True, help_text="Unset when the student leaves.")
 
     class Meta:
-        ordering = ["first_name", "last_name"]
+        ordering = ["first_name", "last_name", "id"]
         constraints = [
             models.UniqueConstraint(
                 fields=["school", "admission_number"],
@@ -206,7 +206,7 @@ class Enrolment(TenantModel):
     academic_year = models.ForeignKey(
         AcademicYear, on_delete=models.CASCADE, related_name="enrolments"
     )
-    section = models.ForeignKey(Section, on_delete=models.PROTECT, related_name="enrolments")
+    section = models.ForeignKey(Section, on_delete=models.RESTRICT, related_name="enrolments")
     roll_number = models.PositiveSmallIntegerField(
         help_text="Roll number within the section for this year."
     )

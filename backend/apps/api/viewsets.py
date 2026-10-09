@@ -16,6 +16,12 @@ from .permissions import CanConfigureSchool, HasSchool
 class TenantScopedViewSet(viewsets.ModelViewSet):
     permission_classes = [HasSchool]
 
+    # No DELETE by default. Removing a year, class, subject or student cascades
+    # into exams and marks and would silently erase academic history; records
+    # are deactivated instead. A viewset whose rows are safe to delete must
+    # opt in by adding "delete" back.
+    http_method_names = ["get", "post", "put", "patch", "head", "options"]
+
     def get_queryset(self):
         # Narrowing here also scopes detail routes, because DRF's object lookup
         # filters this same queryset. A row belonging to another school returns
