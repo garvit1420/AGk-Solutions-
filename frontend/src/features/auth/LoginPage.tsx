@@ -1,11 +1,11 @@
 import { type FormEvent, useState } from 'react'
 import { Navigate, useLocation, useNavigate } from 'react-router'
-import { AlertCircle, GraduationCap, Loader2 } from 'lucide-react'
+import { AlertCircle, CheckCircle2, Loader2 } from 'lucide-react'
 
 import { FullPageSpinner } from '@/components/FullPage'
+import { Logo } from '@/components/Logo'
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { ApiError } from '@/lib/api'
@@ -45,17 +45,46 @@ export function LoginPage() {
         : null
 
   return (
-    <div className="flex min-h-svh items-center justify-center bg-muted/40 px-4">
-      <Card className="w-full max-w-sm">
-        <CardHeader>
-          <div className="mb-2 flex size-10 items-center justify-center rounded-lg bg-primary text-primary-foreground">
-            <GraduationCap className="size-5" aria-hidden />
-          </div>
-          <CardTitle className="text-xl">Sign in</CardTitle>
-          <CardDescription>Result processing for your school</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={handleSubmit} className="grid gap-4" noValidate>
+    <div className="grid min-h-svh lg:grid-cols-2">
+      <aside className="relative hidden overflow-hidden bg-sidebar p-12 text-sidebar-foreground lg:flex lg:flex-col">
+        <div
+          aria-hidden
+          className="pointer-events-none absolute -top-32 -right-32 size-[28rem] rounded-full bg-sidebar-primary/25 blur-3xl"
+        />
+        <Logo inverted />
+        <div className="relative mt-auto max-w-md">
+          <h2 className="text-3xl leading-tight font-semibold text-white">
+            Every result checked before it reaches a parent.
+          </h2>
+          <p className="mt-4 text-sidebar-foreground/80">
+            Marks are cross-verified against exam attendance, fee eligibility and the attendance
+            register, so errors are caught by the system instead of on a report card.
+          </p>
+          <ul className="mt-8 grid gap-3 text-sm">
+            {[
+              'Excel upload with row-by-row validation',
+              '14 automatic discrepancy checks',
+              'Report cards, PTM sheets and admit cards',
+            ].map((item) => (
+              <li key={item} className="flex items-center gap-2.5">
+                <CheckCircle2 className="size-4 text-emerald-300" aria-hidden />
+                {item}
+              </li>
+            ))}
+          </ul>
+        </div>
+        <p className="relative mt-12 text-xs text-sidebar-foreground/50">
+          Minor project · Department of CSE, MBM University, Jodhpur
+        </p>
+      </aside>
+
+      <main className="flex items-center justify-center px-4 py-12 sm:px-8">
+        <div className="w-full max-w-sm">
+          <Logo className="mb-10 lg:hidden" />
+          <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
+          <p className="mt-1.5 text-sm text-muted-foreground">Use the username your school gave you.</p>
+
+          <form onSubmit={handleSubmit} className="mt-8 grid gap-4" noValidate>
             {errorMessage && (
               <Alert variant="destructive">
                 <AlertCircle aria-hidden />
@@ -72,6 +101,7 @@ export function LoginPage() {
                 autoCapitalize="none"
                 spellCheck={false}
                 placeholder="schoolcode.yourname"
+                className="h-10"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 required
@@ -86,6 +116,7 @@ export function LoginPage() {
                 name="password"
                 type="password"
                 autoComplete="current-password"
+                className="h-10"
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
@@ -94,16 +125,19 @@ export function LoginPage() {
 
             <Button
               type="submit"
-              className="w-full"
-              size="lg"
+              className="mt-2 h-10 w-full"
               disabled={login.isPending || !username.trim() || !password}
             >
               {login.isPending && <Loader2 className="animate-spin" aria-hidden />}
               Sign in
             </Button>
           </form>
-        </CardContent>
-      </Card>
+
+          <p className="mt-8 text-center text-xs text-muted-foreground">
+            Forgot your password? Ask your school administrator to reset it.
+          </p>
+        </div>
+      </main>
     </div>
   )
 }

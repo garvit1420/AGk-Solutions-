@@ -1,17 +1,38 @@
 import type { ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
-import { ArrowRight, FileCheck2, FileSpreadsheet, IndianRupee, ShieldAlert, ShieldCheck } from 'lucide-react'
+import {
+  AlertCircle,
+  ArrowRight,
+  Award,
+  CheckCircle2,
+  CircleDashed,
+  FileSpreadsheet,
+  IndianRupee,
+  ShieldAlert,
+  TriangleAlert,
+  Users,
+} from 'lucide-react'
 import { Link } from 'react-router'
 import { useQuery } from '@tanstack/react-query'
 
-import { ErrorAlert, PageHeader, ToneBadge } from '@/components/common'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { BarList, ColumnChart, Meter, SegmentBar } from '@/components/charts'
+import { ErrorAlert, SeverityBadge } from '@/components/common'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCurrentUser } from '@/features/auth/currentUser'
 import { useTerm } from '@/features/term/termContext'
 import { apiFetch } from '@/lib/api'
 import { formatDateTime, formatRupees } from '@/lib/format'
+import { cn } from '@/lib/utils'
 import type { DashboardData } from '@/types/api'
+
+// Reserved status colours: always shown with an icon and a text label.
+const STATUS = { good: '#0ca30c', warning: '#fab219', critical: '#d03b3b', neutral: '#8a8984' }
+
+function greeting() {
+  const hour = new Date().getHours()
+  return hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening'
+}
 
 export function DashboardPage() {
   const user = useCurrentUser()
@@ -21,173 +42,297 @@ export function DashboardPage() {
     queryFn: ({ signal }) => apiFetch<DashboardData>('/dashboard/', { signal, query: { term: termId } }),
   })
   const d = dashboard.data
+  const firstName = user.full_name.split(' ')[0] || user.username
 
   return (
     <div className="grid gap-6">
-      <PageHeader
-        title={`Welcome${user.full_name ? `, ${user.full_name}` : ''}`}
-        description={
-          d
-            ? `${d.term.name} · ${d.term.academic_year} · ${d.students.toLocaleString('en-IN')} students in ${d.sections} sections`
-            : 'Loading…'
-        }
-      />
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+          {greeting()}, {firstName}
+        </h1>
+        <p className="mt-1 text-sm text-muted-foreground">
+          {d ? `${d.term.name} · Session ${d.term.academic_year} · ${user.school?.name}` : 'Loading…'}
+        </p>
+      </div>
       <ErrorAlert error={dashboard.error} fallback="Could not load the dashboard." />
 
       {!d ? (
-        <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          {Array.from({ length: 5 }, (_, i) => (
-            <Skeleton key={i} className="h-44" />
+        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {Array.from({ length: 8 }, (_, i) => (
+            <Skeleton key={i} className={cn('h-32 rounded-xl', i > 3 && 'h-64 sm:col-span-2')} />
           ))}
         </div>
       ) : (
-        <ol className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
-          <Stage
-            step={1}
-            icon={IndianRupee}
-            title="Fees & eligibility"
-            to="/fees"
-            status={
-              d.eligibility.computed === 0 ? (
-                <ToneBadge tone="warn">Not computed</ToneBadge>
-              ) : d.eligibility.blocked ? (
-                <ToneBadge tone="warn">{d.eligibility.blocked} blocked</ToneBadge>
-              ) : (
-                <ToneBadge tone="good">Done</ToneBadge>
-              )
-            }
-            lines={[
-              ['Collected', `${formatRupees(d.fees.collected)} of ${formatRupees(d.fees.due)} (${d.fees.percent_collected}%)`],
-              ['Eligible', d.eligibility.eligible],
-              ['Blocked (Class 9+)', d.eligibility.blocked],
-              ['Report card withheld', d.eligibility.withheld],
-              ['Principal overrides', d.eligibility.overridden],
-            ]}
-          />
-          <Stage
-            step={2}
-            icon={FileSpreadsheet}
-            title="Attendance & marks upload"
-            to="/exams"
-            status={
-              d.exams.uploaded === d.exams.total ? (
-                <ToneBadge tone="good">All uploaded</ToneBadge>
-              ) : (
-                <ToneBadge tone="warn">{d.exams.total - d.exams.uploaded} pending</ToneBadge>
-              )
-            }
-            lines={[
-              ['Exam papers', d.exams.total],
-              ['Uploaded', d.exams.uploaded],
-              ['Not yet uploaded', d.exams.total - d.exams.uploaded],
-            ]}
-          />
-          <Stage
-            step={3}
-            icon={ShieldAlert}
-            title="Discrepancy check"
-            to="/validation"
-            status={
-              !d.validation.last_run ? (
-                <ToneBadge tone="warn">Not run</ToneBadge>
-              ) : d.validation.open_blockers ? (
-                <ToneBadge tone="bad">{d.validation.open_blockers} blockers</ToneBadge>
-              ) : (
-                <ToneBadge tone="good">No blockers</ToneBadge>
-              )
-            }
-            lines={[
-              ['Last run', formatDateTime(d.validation.last_run)],
-              ['Open blockers', d.validation.open_blockers],
-              ['Open warnings', d.validation.open_warnings],
-              ['Resolved / closed', d.validation.closed],
-            ]}
-          />
-          <Stage
-            step={4}
-            icon={ShieldCheck}
-            title="Results"
-            to="/results"
-            status={
-              d.results.published ? (
-                <ToneBadge tone="good">Published</ToneBadge>
-              ) : d.results.draft ? (
-                <ToneBadge tone="info">Draft</ToneBadge>
-              ) : (
-                <ToneBadge tone="neutral">Not computed</ToneBadge>
-              )
-            }
-            lines={[
-              ['Draft', d.results.draft],
-              ['Published', d.results.published],
-              ['Withheld (fees)', d.results.withheld],
-            ]}
-          />
-          <Stage
-            step={5}
-            icon={FileCheck2}
-            title="Report cards & PTM"
-            to="/results"
-            status={
-              d.results.published ? (
-                <ToneBadge tone="good">Ready to print</ToneBadge>
-              ) : (
-                <ToneBadge tone="neutral">After publishing</ToneBadge>
-              )
-            }
-            lines={[
-              ['Report cards', d.results.published],
-              ['PTM sheets', `${d.sections} sections`],
-            ]}
-          />
-        </ol>
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+            <Kpi
+              icon={Users}
+              label="Students"
+              value={d.students.toLocaleString('en-IN')}
+              sub={`${d.sections} sections`}
+              to="/students"
+            />
+            <Kpi
+              icon={IndianRupee}
+              label="Fees collected"
+              value={`${d.fees.percent_collected}%`}
+              sub={`${formatRupees(d.fees.collected)} of ${formatRupees(d.fees.due)}`}
+              to="/fees"
+            >
+              <Meter value={Number(d.fees.percent_collected)} label="Fees collected" />
+            </Kpi>
+            <Kpi
+              icon={FileSpreadsheet}
+              label="Papers uploaded"
+              value={`${d.exams.uploaded}/${d.exams.total}`}
+              sub={d.exams.uploaded === d.exams.total ? 'All marks are in' : `${d.exams.total - d.exams.uploaded} still pending`}
+              to="/exams"
+            >
+              <Meter value={d.exams.total ? (d.exams.uploaded / d.exams.total) * 100 : 0} label="Papers uploaded" />
+            </Kpi>
+            <Kpi
+              icon={ShieldAlert}
+              label="Open blockers"
+              value={d.validation.last_run ? String(d.validation.open_blockers) : '—'}
+              sub={
+                !d.validation.last_run
+                  ? 'Check not run yet'
+                  : d.validation.open_blockers
+                    ? `${d.validation.open_warnings} warnings also open`
+                    : 'Ready to publish'
+              }
+              to="/validation"
+              tone={d.validation.open_blockers ? 'bad' : d.validation.last_run ? 'good' : undefined}
+            />
+          </div>
+
+          <Pipeline d={d} />
+
+          <div className="grid gap-4 lg:grid-cols-5">
+            <Card className="lg:col-span-3">
+              <CardHeader>
+                <CardTitle>Grade distribution</CardTitle>
+                <CardDescription>
+                  {d.term.name} results, students with a complete result
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ColumnChart
+                  ariaLabel="Number of students by grade"
+                  data={d.charts.grades.map((g) => ({ label: g.grade, value: g.count }))}
+                  format={(v) => `${v.toLocaleString('en-IN')} students`}
+                />
+              </CardContent>
+            </Card>
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle>Open discrepancies by rule</CardTitle>
+                <CardDescription>What still needs fixing before results can be published</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <BarList
+                  ariaLabel="Open discrepancies by rule"
+                  empty={d.validation.last_run ? 'No open discrepancies.' : 'Run the discrepancy check to see findings.'}
+                  data={d.charts.findings_by_rule.slice(0, 6).map((r) => ({
+                    label: r.title,
+                    value: r.count,
+                    badge: <SeverityBadge severity={r.severity} />,
+                  }))}
+                />
+                {d.charts.findings_by_rule.length > 6 && (
+                  <Link to="/validation" className="mt-3 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline">
+                    All {d.charts.findings_by_rule.length} rules <ArrowRight className="size-3.5" aria-hidden />
+                  </Link>
+                )}
+              </CardContent>
+            </Card>
+          </div>
+
+          <div className="grid gap-4 lg:grid-cols-5">
+            <Card className="lg:col-span-3">
+              <CardHeader>
+                <CardTitle>Average result by class</CardTitle>
+                <CardDescription>Mean percentage, {d.term.name}</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <ColumnChart
+                  ariaLabel="Average percentage by class"
+                  height={160}
+                  data={d.charts.class_averages.map((c) => ({ label: `Class ${c.class_number}`, value: Number(c.average) }))}
+                  format={(v) => `${v.toFixed(1)}% average`}
+                  scaleMax={100}
+                  ticks={[
+                    { value: 50, label: '50%' },
+                    { value: 100, label: '100%' },
+                  ]}
+                />
+              </CardContent>
+            </Card>
+            <Card className="lg:col-span-2">
+              <CardHeader>
+                <CardTitle>Promotion</CardTitle>
+                <CardDescription>From the annual result, all terms combined</CardDescription>
+              </CardHeader>
+              <CardContent>
+                <SegmentBar
+                  ariaLabel="Students by promotion decision"
+                  segments={[
+                    { key: 'promoted', label: 'Promoted', value: d.charts.promotion.promoted ?? 0, color: STATUS.good, icon: CheckCircle2 },
+                    { key: 'compartment', label: 'Compartment', value: d.charts.promotion.compartment ?? 0, color: STATUS.warning, icon: TriangleAlert },
+                    { key: 'detained', label: 'Detained', value: d.charts.promotion.detained ?? 0, color: STATUS.critical, icon: AlertCircle },
+                    { key: 'incomplete', label: 'Incomplete', value: d.charts.promotion.incomplete ?? 0, color: STATUS.neutral, icon: CircleDashed },
+                  ]}
+                />
+                <Link
+                  to="/results/annual"
+                  className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+                >
+                  Annual results <ArrowRight className="size-3.5" aria-hidden />
+                </Link>
+              </CardContent>
+            </Card>
+          </div>
+        </>
       )}
     </div>
   )
 }
 
-interface StageProps {
-  step: number
+function Kpi({
+  icon: Icon,
+  label,
+  value,
+  sub,
+  to,
+  tone,
+  children,
+}: {
   icon: LucideIcon
-  title: string
+  label: string
+  value: string
+  sub: string
   to: string
-  status: ReactNode
-  lines: [string, ReactNode][]
-}
-
-function Stage({ step, icon: Icon, title, to, status, lines }: StageProps) {
+  tone?: 'good' | 'bad'
+  children?: ReactNode
+}) {
   return (
-    <li className="list-none">
-      <Card className="h-full">
-        <CardHeader className="flex flex-row items-start justify-between gap-2">
-          <div className="flex items-center gap-3">
-            <div className="flex size-9 items-center justify-center rounded-lg bg-muted">
-              <Icon className="size-4" aria-hidden />
-            </div>
-            <div>
-              <div className="text-xs text-muted-foreground">Step {step}</div>
-              <CardTitle className="text-base">{title}</CardTitle>
-            </div>
-          </div>
-          {status}
-        </CardHeader>
+    <Link to={to} className="group rounded-xl outline-none focus-visible:ring-3 focus-visible:ring-ring/50">
+      <Card className="h-full gap-3 transition-shadow group-hover:shadow-md">
         <CardContent className="grid gap-3">
-          <dl className="grid gap-1.5 text-sm">
-            {lines.map(([label, value]) => (
-              <div key={label} className="flex justify-between gap-4">
-                <dt className="text-muted-foreground">{label}</dt>
-                <dd className="text-right font-medium tabular-nums">{value}</dd>
-              </div>
-            ))}
-          </dl>
-          <Link
-            to={to}
-            className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"
+          <div className="flex items-center justify-between">
+            <span className="text-sm text-muted-foreground">{label}</span>
+            <span className="flex size-8 items-center justify-center rounded-lg bg-accent text-accent-foreground">
+              <Icon className="size-4" aria-hidden />
+            </span>
+          </div>
+          <div
+            className={cn(
+              'text-3xl font-semibold tracking-tight tabular-nums',
+              tone === 'bad' && 'text-red-600',
+              tone === 'good' && 'text-emerald-600',
+            )}
           >
-            Open <ArrowRight className="size-3.5" aria-hidden />
-          </Link>
+            {value}
+          </div>
+          {children}
+          <div className="text-xs text-muted-foreground">{sub}</div>
         </CardContent>
       </Card>
-    </li>
+    </Link>
+  )
+}
+
+type StepState = 'done' | 'active' | 'todo'
+
+function Pipeline({ d }: { d: DashboardData }) {
+  const feesDone = d.eligibility.computed > 0
+  const uploadDone = d.exams.total > 0 && d.exams.uploaded === d.exams.total
+  const checkDone = Boolean(d.validation.last_run) && d.validation.open_blockers === 0
+  const published = d.results.published > 0
+
+  const steps: { label: string; detail: string; to: string; icon: LucideIcon; done: boolean }[] = [
+    {
+      label: 'Fees & eligibility',
+      detail: feesDone ? `${d.eligibility.blocked} blocked · ${d.eligibility.overridden} overridden` : 'Not computed',
+      to: '/fees',
+      icon: IndianRupee,
+      done: feesDone,
+    },
+    {
+      label: 'Marks uploaded',
+      detail: `${d.exams.uploaded} of ${d.exams.total} papers`,
+      to: '/exams',
+      icon: FileSpreadsheet,
+      done: uploadDone,
+    },
+    {
+      label: 'Discrepancy check',
+      detail: d.validation.last_run
+        ? `${d.validation.open_blockers} blockers · last run ${formatDateTime(d.validation.last_run)}`
+        : 'Not run yet',
+      to: '/validation',
+      icon: ShieldAlert,
+      done: checkDone,
+    },
+    {
+      label: 'Results published',
+      detail: published
+        ? `${d.results.published} published`
+        : d.results.draft
+          ? `${d.results.draft} drafts ready`
+          : 'Not computed',
+      to: '/results',
+      icon: Award,
+      done: published,
+    },
+  ]
+  const firstOpen = steps.findIndex((s) => !s.done)
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Result pipeline</CardTitle>
+        <CardDescription>Each stage is verified against the one before it</CardDescription>
+      </CardHeader>
+      <CardContent>
+        <ol className="grid gap-3 md:grid-cols-4">
+          {steps.map((step, i) => {
+            const state: StepState = step.done ? 'done' : i === firstOpen ? 'active' : 'todo'
+            const Icon = step.icon
+            return (
+              <li key={step.label} className="relative list-none">
+                <Link
+                  to={step.to}
+                  className={cn(
+                    'flex h-full items-start gap-3 rounded-lg border p-3 transition-colors hover:bg-muted/60',
+                    state === 'active' && 'border-primary/50 bg-accent/60',
+                  )}
+                >
+                  <span
+                    className={cn(
+                      'flex size-9 shrink-0 items-center justify-center rounded-full',
+                      state === 'done' && 'bg-emerald-100 text-emerald-700',
+                      state === 'active' && 'bg-primary text-primary-foreground',
+                      state === 'todo' && 'bg-muted text-muted-foreground',
+                    )}
+                  >
+                    {state === 'done' ? <CheckCircle2 className="size-4" aria-hidden /> : <Icon className="size-4" aria-hidden />}
+                  </span>
+                  <span className="min-w-0">
+                    <span className="flex items-center gap-1.5 text-sm font-medium">
+                      <span className="text-muted-foreground">{i + 1}.</span> {step.label}
+                    </span>
+                    <span className="mt-0.5 block text-xs text-muted-foreground">{step.detail}</span>
+                    <span className="sr-only">
+                      {state === 'done' ? 'Complete' : state === 'active' ? 'Next step' : 'Not started'}
+                    </span>
+                  </span>
+                </Link>
+              </li>
+            )
+          })}
+        </ol>
+      </CardContent>
+    </Card>
   )
 }

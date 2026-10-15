@@ -1,17 +1,21 @@
+import { useState } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import {
   Award,
+  CalendarRange,
   FileSpreadsheet,
-  GraduationCap,
   IndianRupee,
   LayoutDashboard,
   LogOut,
+  Menu,
   ShieldAlert,
   Users,
+  X,
 } from 'lucide-react'
-import { NavLink, Outlet, useNavigate } from 'react-router'
+import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 
 import { Select } from '@/components/common'
+import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
 import { useCurrentUser } from '@/features/auth/currentUser'
 import { useLogout } from '@/features/auth/session'
@@ -26,19 +30,43 @@ interface NavItem {
   to: string
   label: string
   icon: LucideIcon
+  step?: number
   end?: boolean
   roles: Role[]
 }
 
 // Mirrors the server's permissions, so nobody is shown a page that would only
 // answer "access denied". The server still enforces every rule itself.
-const NAV_ITEMS: NavItem[] = [
-  { to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, roles: STAFF },
-  { to: '/fees', label: 'Fees', icon: IndianRupee, roles: ['principal', 'admin', 'accountant'] },
-  { to: '/exams', label: 'Exams', icon: FileSpreadsheet, roles: ['principal', 'admin', 'class_teacher', 'subject_teacher'] },
-  { to: '/validation', label: 'Discrepancies', icon: ShieldAlert, roles: ['principal', 'admin', 'class_teacher', 'subject_teacher'] },
-  { to: '/results', label: 'Results', icon: Award, roles: ['principal', 'admin', 'class_teacher'] },
-  { to: '/students', label: 'Students', icon: Users, roles: STAFF },
+const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
+  {
+    title: 'Overview',
+    items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, roles: STAFF }],
+  },
+  {
+    title: 'Result pipeline',
+    items: [
+      { to: '/fees', label: 'Fees & eligibility', icon: IndianRupee, step: 1, roles: ['principal', 'admin', 'accountant'] },
+      {
+        to: '/exams',
+        label: 'Exams & marks',
+        icon: FileSpreadsheet,
+        step: 2,
+        roles: ['principal', 'admin', 'class_teacher', 'subject_teacher'],
+      },
+      {
+        to: '/validation',
+        label: 'Discrepancy check',
+        icon: ShieldAlert,
+        step: 3,
+        roles: ['principal', 'admin', 'class_teacher', 'subject_teacher'],
+      },
+      { to: '/results', label: 'Results', icon: Award, step: 4, roles: ['principal', 'admin', 'class_teacher'] },
+    ],
+  },
+  {
+    title: 'Records',
+    items: [{ to: '/students', label: 'Students', icon: Users, roles: STAFF }],
+  },
 ]
 
 export function AppShell() {
@@ -49,92 +77,181 @@ export function AppShell() {
   )
 }
 
+function initials(name: string) {
+  return (
+    name
+      .split(/\s+/)
+      .filter(Boolean)
+      .slice(0, 2)
+      .map((part) => part[0]?.toUpperCase())
+      .join('') || '?'
+  )
+}
+
 function Shell() {
   const user = useCurrentUser()
   const logout = useLogout()
   const navigate = useNavigate()
-  const { termId, terms, setTermId } = useTerm()
-  const items = NAV_ITEMS.filter((item) => user.role && item.roles.includes(user.role))
+  const location = useLocation()
+  const { termId, terms, setTermId, term } = useTerm()
+  // The mobile menu remembers the page it was opened on, so navigating to
+  // another page closes it without an extra effect.
+  const [drawerPath, setDrawerPath] = useState<string | null>(null)
+  const drawerOpen = drawerPath === location.pathname
+  const setDrawerOpen = (open: boolean) => setDrawerPath(open ? location.pathname : null)
+
+  const groups = NAV_GROUPS.map((g) => ({
+    ...g,
+    items: g.items.filter((item) => user.role && item.roles.includes(user.role)),
+  })).filter((g) => g.items.length > 0)
 
   function handleLogout() {
     logout.mutate(undefined, { onSettled: () => navigate('/login', { replace: true }) })
   }
 
-  return (
-    <div className="min-h-svh bg-muted/40">
-      <header className="sticky top-0 z-10 border-b bg-background">
-        <div className="mx-auto flex h-14 max-w-7xl items-center gap-3 px-4">
-          <div className="flex min-w-0 items-center gap-2 font-semibold">
-            <GraduationCap className="size-5 shrink-0" aria-hidden />
-            <span className="hidden truncate sm:inline">{user.school?.name}</span>
-          </div>
+  const displayName = user.full_name || user.username
 
-          <nav className="ml-2 hidden items-center gap-0.5 lg:flex" aria-label="Main">
-            {items.map(({ to, label, icon: Icon, end }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                className={({ isActive }) =>
-                  cn(
-                    'flex items-center gap-1.5 rounded-md px-2.5 py-1.5 text-sm transition-colors',
-                    isActive ? 'bg-muted font-medium text-foreground' : 'text-muted-foreground hover:text-foreground',
-                  )
-                }
-              >
-                <Icon className="size-4" aria-hidden />
-                {label}
-              </NavLink>
-            ))}
-          </nav>
+  const sidebar = (
+    <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
+      <div className="flex h-16 items-center justify-between px-5">
+        <Logo inverted />
+        <button
+          type="button"
+          className="rounded-md p-1 text-sidebar-foreground hover:bg-sidebar-accent lg:hidden"
+          onClick={() => setDrawerOpen(false)}
+          aria-label="Close menu"
+        >
+          <X className="size-5" />
+        </button>
+      </div>
 
-          <div className="ml-auto flex items-center gap-3">
-            <Select
-              aria-label="Exam term"
-              value={termId}
-              onChange={(e) => setTermId(Number(e.target.value))}
-              className="max-w-40"
-            >
-              {terms.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                  {t.exam_count === 0 ? ' (no exams)' : ''}
-                </option>
-              ))}
-            </Select>
-            <div className="hidden text-right text-sm leading-tight md:block">
-              <div className="font-medium">{user.full_name || user.username}</div>
-              <div className="text-xs text-muted-foreground">{user.role_label}</div>
-            </div>
-            <Button variant="outline" size="sm" onClick={handleLogout} disabled={logout.isPending}>
-              <LogOut aria-hidden />
-              <span className="hidden sm:inline">Log out</span>
-            </Button>
-          </div>
+      <div className="mx-4 mb-4 rounded-lg bg-sidebar-accent/60 px-3 py-2.5">
+        <div className="truncate text-sm font-medium text-white">{user.school?.name}</div>
+        <div className="mt-0.5 flex items-center gap-1.5 text-xs text-sidebar-foreground/70">
+          <CalendarRange className="size-3.5" aria-hidden />
+          <span className="truncate" title={term.scheme}>
+            Current term: {term.name}
+          </span>
         </div>
+      </div>
 
-        <nav className="flex gap-1 overflow-x-auto border-t px-4 py-1 lg:hidden" aria-label="Main">
-          {items.map(({ to, label, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              className={({ isActive }) =>
-                cn(
-                  'shrink-0 rounded-md px-3 py-1.5 text-sm',
-                  isActive ? 'bg-muted font-medium' : 'text-muted-foreground',
-                )
-              }
+      <nav className="flex-1 overflow-y-auto px-3" aria-label="Main">
+        {groups.map((group) => (
+          <div key={group.title} className="mb-5">
+            <div className="px-3 pb-1.5 text-[11px] font-semibold tracking-wider text-sidebar-foreground/50 uppercase">
+              {group.title}
+            </div>
+            <ul className="grid gap-0.5">
+              {group.items.map(({ to, label, icon: Icon, end, step }) => (
+                <li key={to}>
+                  <NavLink
+                    to={to}
+                    end={end}
+                    className={({ isActive }) =>
+                      cn(
+                        'group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors',
+                        isActive
+                          ? 'bg-sidebar-primary text-sidebar-primary-foreground shadow-sm'
+                          : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-white',
+                      )
+                    }
+                  >
+                    <Icon className="size-4 shrink-0" aria-hidden />
+                    <span className="flex-1 truncate">{label}</span>
+                    {step && (
+                      <span className="flex size-5 items-center justify-center rounded-full border border-current/30 text-[10px] font-semibold opacity-70">
+                        {step}
+                      </span>
+                    )}
+                  </NavLink>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ))}
+      </nav>
+
+      <div className="border-t border-sidebar-border p-3">
+        <div className="flex items-center gap-3 rounded-lg px-2 py-2">
+          <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sidebar-primary text-sm font-semibold text-white">
+            {initials(displayName)}
+          </div>
+          <div className="min-w-0 flex-1 leading-tight">
+            <div className="truncate text-sm font-medium text-white">{displayName}</div>
+            <div className="truncate text-xs text-sidebar-foreground/70">{user.role_label}</div>
+          </div>
+          <button
+            type="button"
+            onClick={handleLogout}
+            disabled={logout.isPending}
+            className="rounded-md p-2 text-sidebar-foreground hover:bg-sidebar-accent hover:text-white disabled:opacity-50"
+            aria-label="Log out"
+            title="Log out"
+          >
+            <LogOut className="size-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+
+  return (
+    <div className="min-h-svh bg-background">
+      <aside className="fixed inset-y-0 left-0 z-30 hidden w-64 lg:block">{sidebar}</aside>
+
+      {drawerOpen && (
+        <div className="fixed inset-0 z-40 lg:hidden" role="dialog" aria-modal="true" aria-label="Menu">
+          <button
+            type="button"
+            className="absolute inset-0 bg-black/40"
+            aria-label="Close menu"
+            onClick={() => setDrawerOpen(false)}
+          />
+          <aside className="absolute inset-y-0 left-0 w-72 max-w-[85vw] shadow-xl">{sidebar}</aside>
+        </div>
+      )}
+
+      <div className="lg:pl-64">
+        <header className="sticky top-0 z-20 border-b bg-background/85 backdrop-blur">
+          <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:px-6">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="lg:hidden"
+              onClick={() => setDrawerOpen(true)}
+              aria-label="Open menu"
             >
-              {label}
-            </NavLink>
-          ))}
-        </nav>
-      </header>
+              <Menu />
+            </Button>
+            <div className="min-w-0 lg:hidden">
+              <Logo />
+            </div>
+            <div className="ml-auto flex items-center gap-2">
+              <label className="hidden text-sm text-muted-foreground sm:block" htmlFor="term-select">
+                Term
+              </label>
+              <Select
+                id="term-select"
+                aria-label="Exam term"
+                value={termId}
+                onChange={(e) => setTermId(Number(e.target.value))}
+                className="h-9 max-w-44"
+              >
+                {terms.map((t) => (
+                  <option key={t.id} value={t.id}>
+                    {t.name}
+                    {t.exam_count === 0 ? ' (no exams)' : ''}
+                  </option>
+                ))}
+              </Select>
+            </div>
+          </div>
+        </header>
 
-      <main className="mx-auto max-w-7xl px-4 py-6">
-        <Outlet />
-      </main>
+        <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
+          <Outlet />
+        </main>
+      </div>
     </div>
   )
 }

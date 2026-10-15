@@ -105,6 +105,12 @@ export interface DashboardData {
     closed: number
   }
   results: { draft: number; published: number; withheld: number }
+  charts: {
+    grades: { grade: string; count: number }[]
+    class_averages: { class_number: number; average: string }[]
+    findings_by_rule: { code: string; title: string; severity: Severity; count: number }[]
+    promotion: Partial<Record<Promotion, number>>
+  }
 }
 
 export type EligibilityDecision = 'eligible' | 'blocked' | 'result_withheld'

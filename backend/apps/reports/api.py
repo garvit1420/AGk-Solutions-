@@ -1,6 +1,6 @@
 from decimal import Decimal
 
-from django.db.models import Count, Q, Sum
+from django.db.models import Avg, Count, Q, Sum
 from django.shortcuts import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
@@ -13,6 +13,7 @@ from apps.fees.models import ExamEligibility, FeeDemand, Payment
 from apps.fees.services import scheme_enrolments
 from apps.schools.models import Enrolment, Section
 from apps.validation.models import Discrepancy, Severity, ValidationRun
+from apps.validation.rules import REGISTRY
 
 from . import services
 from .models import AnnualResult, TermResult
@@ -384,8 +385,50 @@ class DashboardView(APIView):
                     "published": results.get(TermResult.Status.PUBLISHED, 0),
                     "withheld": results.get(TermResult.Status.WITHHELD, 0),
                 },
+                "charts": self._charts(school, term, open_findings),
             }
         )
+
+    @staticmethod
+    def _charts(school, term, open_findings):
+        """Aggregates for the dashboard charts, from the latest computed results."""
+        scheme = term.exam_scheme
+        computed = TermResult.objects.filter(school=school, term=term).exclude(
+            outcome=TermResult.Outcome.INCOMPLETE
+        )
+        grade_counts = dict(computed.values("grade").annotate(n=Count("id")).values_list("grade", "n"))
+        grades = [
+            {"grade": band.grade, "count": grade_counts.get(band.grade, 0)}
+            for band in scheme.grade_scale.bands.order_by("-min_percent")
+        ]
+        class_averages = [
+            {"class_number": row["enrolment__section__class_level__number"], "average": str(row["avg"].quantize(Decimal("0.1")))}
+            for row in computed.values("enrolment__section__class_level__number")
+            .annotate(avg=Avg("percent"))
+            .order_by("enrolment__section__class_level__number")
+        ]
+
+        by_rule = [
+            {
+                "code": row["rule_code"],
+                "title": REGISTRY[row["rule_code"]].title if row["rule_code"] in REGISTRY else row["rule_code"],
+                "severity": row["severity"],
+                "count": row["n"],
+            }
+            for row in open_findings.values("rule_code", "severity").annotate(n=Count("id")).order_by("-n", "rule_code")
+        ]
+        promotion = dict(
+            AnnualResult.objects.filter(school=school, exam_scheme=scheme)
+            .values("promotion")
+            .annotate(n=Count("id"))
+            .values_list("promotion", "n")
+        )
+        return {
+            "grades": grades,
+            "class_averages": class_averages,
+            "findings_by_rule": by_rule,
+            "promotion": promotion,
+        }
 
 
 # --- Annual results -----------------------------------------------------------
