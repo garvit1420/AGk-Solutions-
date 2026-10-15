@@ -55,6 +55,23 @@ class School(TimeStampedModel):
             "young children should not be barred from examinations."
         ),
     )
+    no_detention_up_to_class = models.PositiveSmallIntegerField(
+        default=8,
+        validators=[MaxValueValidator(12)],
+        help_text=(
+            "Students up to this class are always promoted (RTE Act no-detention "
+            "policy); failed subjects are still listed for remedial support. "
+            "0 disables it. States that hold Class 5/8 exams set this lower."
+        ),
+    )
+    compartment_max_subjects = models.PositiveSmallIntegerField(
+        default=2,
+        validators=[MaxValueValidator(5)],
+        help_text=(
+            "Above the no-detention class, failing up to this many subjects "
+            "means a compartment (supplementary) exam; more means detained."
+        ),
+    )
 
     is_active = models.BooleanField(default=True)
 

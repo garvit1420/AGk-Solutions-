@@ -157,9 +157,10 @@ class Command(BaseCommand):
         )
         pt = AssessmentComponent.objects.create(school=school, term=term, name="Periodic Test", code="PT1", max_marks=20, sequence=1)
         hy = AssessmentComponent.objects.create(school=school, term=term, name="Half Yearly Exam", code="HY", max_marks=80, sequence=2)
-        AssessmentComponent.objects.create(school=school, term=term2, name="Periodic Test", code="PT2", max_marks=20, sequence=1)
-        AssessmentComponent.objects.create(school=school, term=term2, name="Annual Exam", code="AN", max_marks=80, sequence=2)
+        pt2 = AssessmentComponent.objects.create(school=school, term=term2, name="Periodic Test", code="PT2", max_marks=20, sequence=1)
+        an = AssessmentComponent.objects.create(school=school, term=term2, name="Annual Exam", code="AN", max_marks=80, sequence=2)
         self.pt, self.hy = pt, hy
+        self.term2, self.term2_components = term2, (pt2, an)
 
         # Subjects and subject teachers (one teacher covers up to 8 sections)
         subjects = {}
@@ -253,6 +254,7 @@ class Command(BaseCommand):
         self.planted = []
         self.plant_errors()
         self.write_exam_data()
+        self.build_term2(subjects)
         self.write_daily_attendance()
         self.write_manifest()
 
@@ -553,14 +555,71 @@ class Command(BaseCommand):
 
     def write_daily_attendance(self):
         rng = self.rng
-        working = {4: 22, 5: 20, 6: 12, 7: 25, 8: 24, 9: 23}
+        # April 2026 to February 2027: the whole session up to the annual exam.
+        working = {(2026, 4): 22, (2026, 5): 20, (2026, 6): 12, (2026, 7): 25, (2026, 8): 24,
+                   (2026, 9): 23, (2026, 10): 21, (2026, 11): 22, (2026, 12): 19, (2027, 1): 20,
+                   (2027, 2): 22}
         rows = []
         for e in self.enrolments:
             rate = rng.uniform(0.55, 0.70) if e.id in self.low_attendance else rng.uniform(0.82, 0.99)
-            for month, days in working.items():
-                rows.append(DailyAttendance(school=self.school, enrolment=e, month=month, year=2026,
+            for (year, month), days in working.items():
+                rows.append(DailyAttendance(school=self.school, enrolment=e, month=month, year=year,
                                             working_days=days, days_present=min(days, round(days * rate))))
         DailyAttendance.objects.bulk_create(rows, batch_size=1000)
+
+    def build_term2(self, subjects):
+        """Term 2: fees, eligibility, exams and clean marks (no planted errors).
+
+        Families who paid Term 1 in full also pay Term 2; the rest still owe
+        and stay blocked or withheld, so the annual result shows the fee gate's
+        consequence too.
+        """
+        rng = self.rng
+        term2, (pt2, an) = self.term2, self.term2_components
+        Payment.objects.bulk_create([
+            Payment(school=self.school, fee_demand=d, amount=d.amount_due,
+                    paid_on=date(2026, 12, rng.randint(1, 14)), mode=rng.choice(["cash", "upi", "bank_transfer"]),
+                    reference=f"RCPT2-{d.enrolment_id:05d}")
+            for d in FeeDemand.objects.filter(school=self.school, label="Term 2 Fees")
+            if self.fee_profile[d.enrolment_id] == "paid"
+        ], batch_size=500)
+        compute_eligibility(self.school, term2, self.enrolments)
+        decisions = {d.enrolment_id: d for d in ExamEligibility.objects.filter(school=self.school, term=term2)}
+
+        exams = []
+        for section in self.sections:
+            for (level_id, _), subject in subjects.items():
+                if level_id != section.class_level_id:
+                    continue
+                offset = subject.display_order - 1
+                exams.append(Exam(school=self.school, academic_year=self.year, component=pt2, section=section,
+                                  subject=subject, held_on=date(2027, 1, 18) + timedelta(days=offset),
+                                  status=Exam.Status.MARKS_UPLOADED))
+                exams.append(Exam(school=self.school, academic_year=self.year, component=an, section=section,
+                                  subject=subject, held_on=date(2027, 3, 1) + timedelta(days=2 * offset),
+                                  status=Exam.Status.MARKS_UPLOADED))
+        exams = Exam.objects.bulk_create(exams, batch_size=500)
+
+        attendance, marks = [], []
+        offsets = {}
+        for exam in exams:
+            maximum = pt2.max_marks if exam.component_id == pt2.id else an.max_marks
+            for e in self.by_section[exam.section_id]:
+                d = decisions.get(e.id)
+                if d is not None and not d.may_sit_exam:
+                    presence, value, absent = P.NOT_ELIGIBLE, None, True
+                elif rng.random() < 0.015:
+                    presence, value, absent = P.ABSENT, None, True
+                else:
+                    offset = offsets.setdefault((e.id, exam.subject_id), rng.gauss(0, 7))
+                    percent = min(max(self.ability[e.id] + offset + rng.gauss(0, 5), 15), 99)
+                    presence, value, absent = P.PRESENT, Decimal(round(maximum * Decimal(percent) / 100)), False
+                attendance.append(ExamAttendance(school=self.school, exam=exam, enrolment=e, presence=presence))
+                marks.append(MarkEntry(school=self.school, exam=exam, enrolment=e,
+                                       marks_obtained=value, is_absent=absent))
+        ExamAttendance.objects.bulk_create(attendance, batch_size=1000)
+        MarkEntry.objects.bulk_create(marks, batch_size=1000)
+        self.term2_exam_count, self.term2_mark_count = len(exams), len(marks)
 
     def write_manifest(self):
         directory = settings.MEDIA_ROOT / "demo"
@@ -579,7 +638,8 @@ class Command(BaseCommand):
             by_rule[p["rule"]] = by_rule.get(p["rule"], 0) + 1
         self.stdout.write(self.style.SUCCESS(
             f"\nCreated {self.school.name}: {len(self.sections)} sections, {len(self.enrolments)} students, "
-            f"{len(self.exams)} exams, {len(self.marks)} mark entries."
+            f"Term 1: {len(self.exams)} exams, {len(self.marks)} mark entries. "
+            f"Term 2: {self.term2_exam_count} exams, {self.term2_mark_count} mark entries (no planted errors)."
         ))
         self.stdout.write(f"Planted {len(self.planted)} errors: "
                           + ", ".join(f"{k} x{v}" for k, v in sorted(by_rule.items())))

@@ -15,7 +15,7 @@ from apps.schools.models import Enrolment, Section
 from apps.validation.models import Discrepancy, Severity, ValidationRun
 
 from . import services
-from .models import TermResult
+from .models import AnnualResult, TermResult
 
 
 def _section_for(request):
@@ -384,5 +384,181 @@ class DashboardView(APIView):
                     "published": results.get(TermResult.Status.PUBLISHED, 0),
                     "withheld": results.get(TermResult.Status.WITHHELD, 0),
                 },
+            }
+        )
+
+
+# --- Annual results -----------------------------------------------------------
+
+
+class AnnualComputeView(APIView):
+    permission_classes = [CanConfigureSchool]
+
+    def post(self, request):
+        scheme = resolve_term(request).exam_scheme
+        try:
+            count = services.compute_annual_results(school_of(request), scheme)
+        except services.PublishBlocked as exc:
+            return Response({"detail": str(exc)}, status=409)
+        return Response({"computed": count})
+
+
+class AnnualPublishView(APIView):
+    permission_classes = [CanOverride]
+
+    def post(self, request):
+        scheme = resolve_term(request).exam_scheme
+        try:
+            count = services.publish_annual_results(school_of(request), scheme, request.user)
+        except services.PublishBlocked as exc:
+            return Response({"detail": str(exc)}, status=409)
+        return Response({"published": count})
+
+
+class AnnualListView(APIView):
+    permission_classes = [IsSchoolStaff]
+
+    def get(self, request):
+        school = school_of(request)
+        scheme = resolve_term(request).exam_scheme
+        all_results = AnnualResult.objects.filter(school=school, exam_scheme=scheme)
+        results = all_results.select_related(
+            "enrolment__student", "enrolment__section__class_level"
+        ).order_by(
+            "enrolment__section__class_level__number",
+            "enrolment__section__name",
+            "enrolment__roll_number",
+        )
+        section = _section_for(request)
+        if section:
+            results = results.filter(enrolment__section=section)
+        promotion = request.query_params.get("promotion")
+        if promotion:
+            results = results.filter(promotion=promotion)
+
+        def grouped(field):
+            return dict(all_results.values(field).annotate(n=Count("id")).values_list(field, "n"))
+
+        return Response(
+            {
+                "scheme": {"id": scheme.pk, "name": scheme.name},
+                "rules": {
+                    "no_detention_up_to_class": school.no_detention_up_to_class,
+                    "compartment_max_subjects": school.compartment_max_subjects,
+                    "passing_percent": str(scheme.passing_percent),
+                },
+                "terms": [
+                    {"id": t.pk, "name": t.name, "weight_percent": str(t.weight_percent)}
+                    for t in scheme.terms.order_by("sequence")
+                ],
+                "counts": {"status": grouped("status"), "promotion": grouped("promotion")},
+                "results": [
+                    {
+                        "id": r.pk,
+                        "student": r.enrolment.student.full_name,
+                        "admission_number": r.enrolment.student.admission_number,
+                        "section": str(r.enrolment.section),
+                        "roll_number": r.enrolment.roll_number,
+                        "percent": str(r.percent),
+                        "grade": r.grade,
+                        "subjects_failed": r.subjects_failed,
+                        "promotion": r.promotion,
+                        "promotion_label": r.get_promotion_display(),
+                        "promotion_note": r.promotion_note,
+                        "attendance_percent": (
+                            str(r.attendance_percent) if r.attendance_percent is not None else None
+                        ),
+                        "status": r.status,
+                        "withheld_reason": r.withheld_reason,
+                    }
+                    for r in results
+                ],
+            }
+        )
+
+
+class AnnualReportCardView(APIView):
+    permission_classes = [IsSchoolStaff]
+
+    def get(self, request, pk):
+        school = school_of(request)
+        result = get_object_or_404(
+            AnnualResult.objects.select_related(
+                "enrolment__student",
+                "enrolment__section__class_level",
+                "enrolment__section__class_teacher",
+                "exam_scheme__grade_scale",
+                "academic_year",
+            ),
+            pk=pk,
+            school=school,
+        )
+        enrolment = result.enrolment
+        terms = list(result.exam_scheme.terms.order_by("sequence"))
+        ranked = AnnualResult.objects.filter(
+            school=school, exam_scheme=result.exam_scheme, enrolment__section=enrolment.section
+        ).exclude(status=AnnualResult.Status.WITHHELD)
+        return Response(
+            {
+                "school": {
+                    "name": school.name,
+                    "address": school.address,
+                    "city": school.city,
+                    "state": school.state,
+                    "board": school.get_board_display(),
+                    "contact_phone": school.contact_phone,
+                    "contact_email": school.contact_email,
+                },
+                "academic_year": result.academic_year.name,
+                "terms": [
+                    {"id": t.pk, "name": t.name, "weight_percent": str(t.weight_percent)}
+                    for t in terms
+                ],
+                "student": {
+                    "name": enrolment.student.full_name,
+                    "admission_number": enrolment.student.admission_number,
+                    "date_of_birth": enrolment.student.date_of_birth,
+                    "guardian_name": enrolment.student.guardian_name,
+                    "section": str(enrolment.section),
+                    "roll_number": enrolment.roll_number,
+                },
+                "class_teacher": (
+                    enrolment.section.class_teacher.get_full_name()
+                    if enrolment.section.class_teacher
+                    else None
+                ),
+                "subjects": [
+                    {
+                        "subject": s.subject.name,
+                        "term_percents": [s.term_percents.get(str(t.pk)) for t in terms],
+                        "percent": str(s.percent),
+                        "grade": s.grade,
+                        "is_pass": s.is_pass,
+                    }
+                    for s in result.subject_results.select_related("subject")
+                ],
+                "percent": str(result.percent),
+                "grade": result.grade,
+                "subjects_failed": result.subjects_failed,
+                "promotion": result.promotion,
+                "promotion_label": result.get_promotion_display(),
+                "promotion_note": result.promotion_note,
+                "rank_in_section": (
+                    ranked.filter(percent__gt=result.percent).count() + 1
+                    if result.status != AnnualResult.Status.WITHHELD
+                    else None
+                ),
+                "section_size": ranked.count(),
+                "attendance_percent": (
+                    str(result.attendance_percent) if result.attendance_percent is not None else None
+                ),
+                "passing_percent": str(result.exam_scheme.passing_percent),
+                "status": result.status,
+                "withheld_reason": result.withheld_reason,
+                "published_at": result.published_at,
+                "grade_scale": [
+                    {"grade": b.grade, "min": str(b.min_percent), "max": str(b.max_percent)}
+                    for b in result.exam_scheme.grade_scale.bands.order_by("-min_percent")
+                ],
             }
         )

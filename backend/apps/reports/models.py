@@ -105,3 +105,95 @@ class SubjectResult(TenantModel):
 
     def __str__(self):
         return f"{self.subject.name}: {self.marks_obtained}/{self.marks_max}"
+
+
+class AnnualResult(TenantModel):
+    """A student's final result for the year, combining every term by weight.
+
+    Like term results it is a snapshot: once published it is never recomputed.
+    """
+
+    class Status(models.TextChoices):
+        DRAFT = "draft", "Draft"
+        PUBLISHED = "published", "Published"
+        WITHHELD = "withheld", "Withheld"
+
+    class Promotion(models.TextChoices):
+        PROMOTED = "promoted", "Promoted"
+        COMPARTMENT = "compartment", "Compartment (supplementary exam)"
+        DETAINED = "detained", "Detained"
+        INCOMPLETE = "incomplete", "Incomplete"
+
+    academic_year = models.ForeignKey(
+        "schools.AcademicYear", on_delete=models.CASCADE, related_name="annual_results"
+    )
+    exam_scheme = models.ForeignKey(
+        "academics.ExamScheme", on_delete=models.CASCADE, related_name="annual_results"
+    )
+    enrolment = models.ForeignKey(
+        "schools.Enrolment", on_delete=models.CASCADE, related_name="annual_results"
+    )
+
+    percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
+    grade = models.CharField(max_length=5, blank=True)
+    subjects_failed = models.PositiveSmallIntegerField(default=0)
+    promotion = models.CharField(
+        max_length=20, choices=Promotion.choices, default=Promotion.INCOMPLETE
+    )
+    promotion_note = models.CharField(max_length=255, blank=True)
+    attendance_percent = models.DecimalField(
+        max_digits=5, decimal_places=2, null=True, blank=True
+    )
+
+    status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
+    withheld_reason = models.CharField(max_length=255, blank=True)
+    published_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="annual_results_published",
+    )
+    published_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["enrolment__section", "enrolment__roll_number"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "exam_scheme", "enrolment"],
+                name="one_annual_result_per_student_per_scheme",
+            )
+        ]
+        indexes = [models.Index(fields=["school", "exam_scheme", "status"])]
+
+    def __str__(self):
+        return f"{self.enrolment.student.full_name} - annual: {self.percent}%"
+
+
+class AnnualSubjectResult(TenantModel):
+    """One subject row of the annual report card, with each term's share."""
+
+    annual_result = models.ForeignKey(
+        AnnualResult, on_delete=models.CASCADE, related_name="subject_results"
+    )
+    subject = models.ForeignKey(
+        "academics.Subject", on_delete=models.RESTRICT, related_name="annual_subject_results"
+    )
+    term_percents = models.JSONField(
+        default=dict, help_text='{"<term id>": "<percent>"} for each term in the scheme.'
+    )
+    percent = models.DecimalField(max_digits=5, decimal_places=2, default=Decimal("0"))
+    grade = models.CharField(max_length=5, blank=True)
+    is_pass = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ["subject__display_order", "subject__name"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "annual_result", "subject"],
+                name="one_subject_row_per_annual_result",
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.subject.name}: {self.percent}%"

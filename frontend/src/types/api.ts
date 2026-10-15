@@ -392,3 +392,68 @@ export interface AdmitCards {
     reason: string
   }[]
 }
+
+export type Promotion = 'promoted' | 'compartment' | 'detained' | 'incomplete'
+
+export interface TermWeight {
+  id: number
+  name: string
+  weight_percent: string
+}
+
+export interface AnnualRow {
+  id: number
+  student: string
+  admission_number: string
+  section: string
+  roll_number: number
+  percent: string
+  grade: string
+  subjects_failed: number
+  promotion: Promotion
+  promotion_label: string
+  promotion_note: string
+  attendance_percent: string | null
+  status: ResultStatus
+  withheld_reason: string
+}
+
+export interface AnnualList {
+  scheme: { id: number; name: string }
+  rules: { no_detention_up_to_class: number; compartment_max_subjects: number; passing_percent: string }
+  terms: TermWeight[]
+  counts: {
+    status: Partial<Record<ResultStatus, number>>
+    promotion: Partial<Record<Promotion, number>>
+  }
+  results: AnnualRow[]
+}
+
+export interface AnnualReportCard {
+  school: ReportCard['school']
+  academic_year: string
+  terms: TermWeight[]
+  student: ReportCard['student']
+  class_teacher: string | null
+  subjects: {
+    subject: string
+    term_percents: (string | null)[]
+    percent: string
+    grade: string
+    is_pass: boolean
+  }[]
+  percent: string
+  grade: string
+  subjects_failed: number
+  promotion: Promotion
+  promotion_label: string
+  promotion_note: string
+  rank_in_section: number | null
+  section_size: number
+  attendance_percent: string | null
+  passing_percent: string
+  status: ResultStatus
+  withheld_reason: string
+  published_at: string | null
+  grade_scale: ReportCard['grade_scale']
+}

@@ -14,6 +14,8 @@ import { useTerm } from '@/features/term/termContext'
 import { apiFetch } from '@/lib/api'
 import type { ResultList, ResultRow } from '@/types/api'
 
+import { ResultsTabs } from './ResultsTabs'
+
 function outcomeBadge(r: ResultRow) {
   if (r.status === 'withheld') return <ToneBadge tone="warn">Withheld</ToneBadge>
   if (r.outcome === 'incomplete') return <ToneBadge tone="warn">Incomplete</ToneBadge>
@@ -63,8 +65,9 @@ export function ResultsPage() {
 
   return (
     <div className="grid gap-4">
+      <ResultsTabs />
       <PageHeader
-        title="Results"
+        title="Term results"
         description={`${term.name}: draft ${counts.draft ?? 0} · published ${counts.published ?? 0} · withheld ${counts.withheld ?? 0}`}
         actions={
           <>

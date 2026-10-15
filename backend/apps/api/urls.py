@@ -55,5 +55,9 @@ urlpatterns = [
     path("results/<int:pk>/report-card/", reports_api.ReportCardView.as_view(), name="report-card"),
     path("results/ptm/", reports_api.PtmSheetView.as_view(), name="ptm-sheet"),
     path("results/admit-cards/", reports_api.AdmitCardView.as_view(), name="admit-cards"),
+    path("results/annual/", reports_api.AnnualListView.as_view(), name="annual-results"),
+    path("results/annual/compute/", reports_api.AnnualComputeView.as_view(), name="annual-compute"),
+    path("results/annual/publish/", reports_api.AnnualPublishView.as_view(), name="annual-publish"),
+    path("results/annual/<int:pk>/report-card/", reports_api.AnnualReportCardView.as_view(), name="annual-report-card"),
     path("", include(router.urls)),
 ]

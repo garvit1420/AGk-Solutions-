@@ -303,13 +303,18 @@ Built:
 - Discrepancy engine (14 rules) and resolution dashboard with an audit trail
 - Results: computation, publishing gated on zero open blockers, marks locked
   after publishing
-- Printable report cards, PTM sheets and admit cards (Print → Save as PDF)
-- Demo data generator with planted errors
+- Annual result: each subject weighted across Term 1 and Term 2, promotion
+  decision (promoted / compartment / detained). Classes up to the school's
+  no-detention limit (default 8, per the RTE Act) are always promoted, with
+  failed subjects listed for remedial classes. A student barred for unpaid
+  fees is shown as incomplete, never as failed
+- Printable term and annual report cards, PTM sheets and admit cards
+  (Print → Save as PDF)
+- Demo data generator: Term 1 with planted errors, Term 2 clean
 - Whole system runnable from the backend alone, with the built React app
 
 Not yet built:
 
 - Co-scholastic grades and class-teacher remarks entry
-- Term 2 and the annual (weighted) result
 - SMS/WhatsApp notifications (email only)
 - Column-mapping for sheets in a school's own layout (the template is fixed)
