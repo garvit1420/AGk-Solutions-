@@ -82,7 +82,7 @@ class ExamScheme(TenantModel):
         validators=[MinValueValidator(0), MaxValueValidator(100)],
     )
     grade_scale = models.ForeignKey(
-        "academics.GradeScale", on_delete=models.PROTECT, related_name="exam_schemes"
+        "academics.GradeScale", on_delete=models.RESTRICT, related_name="exam_schemes"
     )
     is_active = models.BooleanField(default=True)
 

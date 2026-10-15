@@ -245,19 +245,71 @@ npm run lint
 npm run build
 ```
 
+## Demo data
+
+```powershell
+cd backend
+python manage.py seed_demo --reset
+```
+
+Builds **Sunrise Public School**: Classes 1–10, sections A–D, 1,200 students,
+about 70 teachers, fees, Term 1 exams (Periodic Test + Half Yearly) with
+attendance and marks, and monthly attendance — plus **53 deliberately planted
+errors** covering every rule. The discrepancy screen compares what the engine
+finds against that list ("Planted 53 · Found 53 · Not planted 0").
+
+All demo logins use the password `Sunrise@2026`:
+
+| Username | Role |
+|---|---|
+| `sunrise.principal` | Principal: everything, eligibility overrides, publishing |
+| `sunrise.admin` | School admin |
+| `sunrise.accountant` | Fees |
+| `sunrise.ct7a` | Class teacher of 7-A (pattern: `ct<class><section>`) |
+| `sunrise.math1` | Mathematics teacher (pattern: `<subject code><n>`) |
+
+## The discrepancy rules
+
+| Code | Rule | Severity |
+|---|---|---|
+| R01 | Exam paper not uploaded | Blocker |
+| R02 | Present in exam but no marks | Blocker |
+| R03 | Marks without an exam attendance record | Blocker |
+| R04 | Marks belong to a student of another section | Blocker |
+| R05 | Marks outside 0–maximum | Blocker |
+| R07 | Absent in exam but has marks | Blocker |
+| R08 | Present but marked AB | Blocker |
+| R09 | Blocked for fees but sat the exam without an override | Blocker |
+| R10 | Daily attendance below the school minimum | Warning |
+| R12 | Zero marks while present | Warning |
+| R13 | One subject far below the student's other subjects | Warning |
+| R14 | Marks identical, roll by roll, to another section | Warning |
+| R15 | Every student has the same marks | Warning |
+| R16 | Absent from every paper of the term | Info |
+
+Rules live in `backend/apps/validation/rules.py`; adding one is a single
+decorated function. Findings persist across runs: fixing the data
+auto-resolves a finding on the next run, a finding marked fixed but still
+present reopens, and a dismissed finding stays dismissed.
+
 ## Status
 
 Built:
 
-- Full data model across ten apps; migrations apply cleanly
-- REST API with session login, tenant isolation and role checks
-- React app: login, dashboard, student list with search and pagination
+- Fees and exam eligibility: per-class fee gate (RTE-aware), principal
+  overrides with a written reason, demo payments, reminder emails, fee upload
+- Exams: Excel template per paper, all-or-nothing upload, inline corrections,
+  pending-teacher list
+- Discrepancy engine (14 rules) and resolution dashboard with an audit trail
+- Results: computation, publishing gated on zero open blockers, marks locked
+  after publishing
+- Printable report cards, PTM sheets and admit cards (Print → Save as PDF)
+- Demo data generator with planted errors
 - Whole system runnable from the backend alone, with the built React app
 
-Next:
+Not yet built:
 
-- Seed script: a demo school with 1,200 students and deliberately planted errors
-- Spreadsheet ingestion with column mapping
-- Discrepancy rule engine
-- Resolution dashboard
-- Report card generation
+- Co-scholastic grades and class-teacher remarks entry
+- Term 2 and the annual (weighted) result
+- SMS/WhatsApp notifications (email only)
+- Column-mapping for sheets in a school's own layout (the template is fixed)

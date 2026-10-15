@@ -14,20 +14,32 @@ export class ApiError extends Error {
   readonly status: number
   readonly detail: string
   readonly fieldErrors: Record<string, string[]>
+  /** Per-row problems from a rejected spreadsheet upload. */
+  readonly rowErrors: RowError[]
 
-  constructor(status: number, detail: string, fieldErrors: Record<string, string[]> = {}) {
+  constructor(
+    status: number,
+    detail: string,
+    fieldErrors: Record<string, string[]> = {},
+    rowErrors: RowError[] = [],
+  ) {
     super(detail)
     this.name = 'ApiError'
     this.status = status
     this.detail = detail
     this.fieldErrors = fieldErrors
+    this.rowErrors = rowErrors
   }
 
   static fromResponse(status: number, body: unknown): ApiError {
     if (body && typeof body === 'object') {
       const record = body as Record<string, unknown>
+      const rowErrors = Array.isArray(record.errors) ? record.errors.filter(isRowError) : []
       if (typeof record.detail === 'string') {
-        return new ApiError(status, record.detail)
+        return new ApiError(status, record.detail, {}, rowErrors)
+      }
+      if (rowErrors.length > 0) {
+        return new ApiError(status, `${rowErrors.length} row(s) need fixing.`, {}, rowErrors)
       }
       const fieldErrors: Record<string, string[]> = {}
       for (const [key, value] of Object.entries(record)) {
@@ -40,6 +52,21 @@ export class ApiError extends Error {
     }
     return new ApiError(status, defaultMessage(status))
   }
+}
+
+export interface RowError {
+  row: number
+  column: string
+  message: string
+}
+
+function isRowError(value: unknown): value is RowError {
+  return (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as RowError).row === 'number' &&
+    typeof (value as RowError).message === 'string'
+  )
 }
 
 function defaultMessage(status: number): string {

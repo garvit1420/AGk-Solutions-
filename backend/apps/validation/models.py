@@ -101,8 +101,28 @@ class Discrepancy(TenantModel):
         DISMISSED = "dismissed", "Dismissed as Not an Error"
 
     validation_run = models.ForeignKey(
-        ValidationRun, on_delete=models.CASCADE, related_name="discrepancies"
+        ValidationRun,
+        on_delete=models.CASCADE,
+        related_name="discrepancies",
+        help_text="The most recent run that detected this finding.",
     )
+    term = models.ForeignKey(
+        "academics.Term",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="discrepancies",
+    )
+    section = models.ForeignKey(
+        "schools.Section",
+        on_delete=models.CASCADE,
+        null=True,
+        blank=True,
+        related_name="discrepancies",
+    )
+    # Identifies "the same problem" across runs, so re-validating updates a
+    # finding instead of duplicating it, and a dismissed finding stays dismissed.
+    fingerprint = models.CharField(max_length=120)
     rule_code = models.CharField(max_length=60, db_index=True)
     severity = models.CharField(max_length=10, choices=Severity.choices)
     message = models.CharField(max_length=300)
@@ -157,6 +177,9 @@ class Discrepancy(TenantModel):
         ordering = ["severity", "rule_code", "enrolment__roll_number"]
         verbose_name_plural = "discrepancies"
         constraints = [
+            models.UniqueConstraint(
+                fields=["school", "fingerprint"], name="unique_discrepancy_fingerprint"
+            ),
             # Closing a finding without saying why would leave the trail
             # useless, so a note is mandatory once it leaves the open state.
             models.CheckConstraint(

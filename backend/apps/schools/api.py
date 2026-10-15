@@ -11,13 +11,15 @@ from .serializers import (
     StudentSerializer,
 )
 
+
 class AcademicYearViewSet(ConfigurableResourceViewSet):
     queryset = AcademicYear.objects.all()
     serializer_class = AcademicYearSerializer
 
 
 class ClassLevelViewSet(ConfigurableResourceViewSet):
-    queryset = ClassLevel.objects.annotate(section_count=Count("sections"))
+    # Explicit order_by: Django ignores Meta.ordering once a query is grouped.
+    queryset = ClassLevel.objects.annotate(section_count=Count("sections")).order_by("number")
     serializer_class = ClassLevelSerializer
 
 
@@ -32,7 +34,7 @@ class SectionViewSet(ConfigurableResourceViewSet):
                 enrolments__academic_year__is_current=True,
             ),
         )
-    )
+    ).order_by("class_level__number", "name")
     serializer_class = SectionSerializer
 
     def get_queryset(self):

@@ -13,7 +13,6 @@ from django.core.exceptions import ValidationError
 # well as the filename stops a renamed executable from being stored as ".xlsx".
 _MAGIC_PREFIXES = {
     ".xlsx": [b"PK\x03\x04"],  # xlsx is a zip container
-    ".xls": [b"\xd0\xcf\x11\xe0"],  # legacy OLE2 compound file
 }
 
 

@@ -1,0 +1,595 @@
+"""Builds a realistic demo school with deliberately planted errors.
+
+    python manage.py seed_demo --reset
+
+Creates "Sunrise Public School": Classes 1-10, sections A-D, 30 students
+each (1,200), teachers, fees, Term 1 exams with attendance and marks, monthly
+attendance - and a known list of errors of every kind the discrepancy engine
+detects. The list is saved with the same fingerprints the engine uses, so the
+validation screen can show "planted N, found N".
+
+Every login uses the password printed at the end.
+"""
+
+import itertools
+import json
+import random
+from datetime import date, timedelta
+from decimal import Decimal
+
+from django.conf import settings
+from django.contrib.auth.hashers import make_password
+from django.core.management.base import BaseCommand, CommandError
+from django.db import transaction
+
+from apps.academics.models import (
+    AssessmentComponent,
+    ExamScheme,
+    GradeBand,
+    GradeScale,
+    Subject,
+    TeacherAssignment,
+    Term,
+)
+from apps.accounts.constants import Role
+from apps.accounts.models import User
+from apps.exams.models import DailyAttendance, Exam, ExamAttendance, MarkEntry
+from apps.fees.models import ExamEligibility, FeeDemand, Payment
+from apps.fees.services import compute_eligibility
+from apps.schools.models import AcademicYear, ClassLevel, Enrolment, School, Section, Student
+
+CODE = "sunrise"
+PASSWORD = "Sunrise@2026"
+P = ExamAttendance.Presence
+
+BOYS = ["Aarav", "Vihaan", "Kabir", "Arjun", "Reyansh", "Ayaan", "Ishaan", "Dhruv", "Krish", "Rohan",
+        "Yash", "Harsh", "Lakshya", "Parth", "Dev", "Aditya", "Kunal", "Manav", "Pranav", "Tanmay",
+        "Veer", "Rudra", "Om", "Shaurya", "Nikhil"]
+GIRLS = ["Diya", "Ananya", "Ishita", "Saanvi", "Aadhya", "Myra", "Kavya", "Riya", "Pari", "Anika",
+         "Navya", "Tanvi", "Khushi", "Sneha", "Pooja", "Nidhi", "Mahi", "Jiya", "Avni", "Kriti",
+         "Shreya", "Muskan", "Vanshika", "Bhavya", "Aaradhya"]
+SURNAMES = ["Sharma", "Rathore", "Choudhary", "Joshi", "Mehta", "Singh", "Bhati", "Purohit", "Vyas",
+            "Agarwal", "Jain", "Gehlot", "Shekhawat", "Mathur", "Soni", "Bishnoi", "Parihar",
+            "Kachhwaha", "Bohra", "Kumawat", "Saini", "Meena", "Jangid", "Sankhla", "Tak"]
+TEACHERS = ["Ramesh Bhati", "Sunita Sharma", "Anil Joshi", "Kavita Rathore", "Mahesh Vyas",
+            "Rekha Purohit", "Suresh Mathur", "Neelam Choudhary", "Deepak Gehlot", "Asha Jain",
+            "Vikram Shekhawat", "Pushpa Soni", "Rajendra Bishnoi", "Manju Parihar", "Gopal Saini",
+            "Seema Agarwal", "Naresh Kumawat", "Usha Mehta", "Prakash Jangid", "Lata Sankhla",
+            "Hemant Bohra", "Kiran Tak", "Bharat Meena", "Sarita Kachhwaha", "Dinesh Singh",
+            "Geeta Vyas", "Mukesh Joshi", "Anita Bhati", "Rakesh Sharma", "Poonam Mathur",
+            "Jitendra Rathore", "Sushila Gehlot", "Ashok Purohit", "Meenakshi Jain", "Sanjay Parihar",
+            "Nirmala Saini", "Pankaj Soni", "Vandana Agarwal", "Om Prakash Tak", "Shobha Bishnoi",
+            "Kailash Choudhary", "Renu Kumawat", "Girdhari Lal Meena", "Savita Bohra", "Arvind Jangid"]
+
+SUBJECTS = {
+    "primary": [("English", "ENG"), ("Hindi", "HIN"), ("Mathematics", "MATH"), ("EVS", "EVS"), ("Computer", "COMP")],
+    "middle": [("English", "ENG"), ("Hindi", "HIN"), ("Mathematics", "MATH"), ("Science", "SCI"),
+               ("Social Science", "SST"), ("Sanskrit", "SKT")],
+    "secondary": [("English", "ENG"), ("Hindi", "HIN"), ("Mathematics", "MATH"), ("Science", "SCI"),
+                  ("Social Science", "SST"), ("Information Technology", "IT")],
+}
+GRADES = [("A1", 91, 100, True), ("A2", 81, 90, True), ("B1", 71, 80, True), ("B2", 61, 70, True),
+          ("C1", 51, 60, True), ("C2", 41, 50, True), ("D", 33, 40, True), ("E", 0, 32, False)]
+
+
+def subject_group(number):
+    return "primary" if number <= 5 else "middle" if number <= 8 else "secondary"
+
+
+class Command(BaseCommand):
+    help = "Create the Sunrise Public School demo data set with planted errors."
+
+    def add_arguments(self, parser):
+        parser.add_argument("--reset", action="store_true", help="Delete the existing demo school first.")
+        parser.add_argument("--per-section", type=int, default=30)
+        parser.add_argument("--seed", type=int, default=2026)
+
+    def handle(self, *args, reset, per_section, seed, **options):
+        existing = School.objects.filter(code=CODE).first()
+        if existing and not reset:
+            raise CommandError(f"School '{CODE}' already exists. Re-run with --reset to rebuild it.")
+        self.rng = random.Random(seed)
+        with transaction.atomic():
+            if existing:
+                existing.delete()
+                self.stdout.write("Deleted the previous demo school.")
+            self.build(per_section)
+        self.report()
+
+    # ------------------------------------------------------------------ build
+
+    def build(self, per_section):
+        rng = self.rng
+        self.school = school = School.objects.create(
+            name="Sunrise Public School",
+            code=CODE,
+            board="cbse",
+            address="Residency Road, Sardarpura",
+            city="Jodhpur",
+            state="Rajasthan",
+            contact_email="office@sunrise.example.com",
+            contact_phone="9829012345",
+            minimum_attendance_percent=75,
+            fee_gate_enabled=True,
+            fee_gate_from_class=9,
+        )
+        self.year = year = AcademicYear.objects.create(
+            school=school, name="2026-27", start_date=date(2026, 4, 1), end_date=date(2027, 3, 31), is_current=True
+        )
+        self.password_hash = make_password(PASSWORD)
+        self.principal = self.user("principal", Role.PRINCIPAL, "Meera", "Vyas")
+        self.user("admin", Role.ADMIN, "Rajesh", "Purohit")
+        self.user("accountant", Role.ACCOUNTANT, "Sunita", "Bhati")
+
+        # The named list first, then generated names: about 70 teachers are needed.
+        teachers = itertools.chain(
+            TEACHERS, (f"{first} {last}" for last in SURNAMES for first in BOYS + GIRLS)
+        )
+        levels, sections = [], []
+        for number in range(1, 11):
+            level = ClassLevel.objects.create(school=school, number=number)
+            levels.append(level)
+            for name in "ABCD":
+                first, *rest = next(teachers).split(" ", 1)
+                teacher = self.user(f"ct{number}{name.lower()}", Role.CLASS_TEACHER, first, rest[0] if rest else "")
+                sections.append(Section.objects.create(
+                    school=school, class_level=level, name=name, class_teacher=teacher, room_number=f"{number}{name}"
+                ))
+        self.sections = sections
+
+        # Grading and exam structure
+        scale = GradeScale.objects.create(school=school, name="CBSE 9-point", is_default=True)
+        GradeBand.objects.bulk_create([
+            GradeBand(school=school, grade_scale=scale, grade=g, min_percent=lo, max_percent=hi, is_pass=ok)
+            for g, lo, hi, ok in GRADES
+        ])
+        scheme = ExamScheme.objects.create(
+            school=school, name="Sunrise Scheme 2026-27", academic_year=year, grade_scale=scale, passing_percent=33
+        )
+        scheme.class_levels.set(levels)
+        self.term = term = Term.objects.create(
+            school=school, exam_scheme=scheme, name="Term 1", sequence=1, weight_percent=50,
+            starts_on=date(2026, 9, 14), ends_on=date(2026, 9, 26),
+        )
+        term2 = Term.objects.create(
+            school=school, exam_scheme=scheme, name="Term 2", sequence=2, weight_percent=50,
+            starts_on=date(2027, 3, 1), ends_on=date(2027, 3, 20),
+        )
+        pt = AssessmentComponent.objects.create(school=school, term=term, name="Periodic Test", code="PT1", max_marks=20, sequence=1)
+        hy = AssessmentComponent.objects.create(school=school, term=term, name="Half Yearly Exam", code="HY", max_marks=80, sequence=2)
+        AssessmentComponent.objects.create(school=school, term=term2, name="Periodic Test", code="PT2", max_marks=20, sequence=1)
+        AssessmentComponent.objects.create(school=school, term=term2, name="Annual Exam", code="AN", max_marks=80, sequence=2)
+        self.pt, self.hy = pt, hy
+
+        # Subjects and subject teachers (one teacher covers up to 8 sections)
+        subjects = {}
+        for level in levels:
+            for order, (name, code) in enumerate(SUBJECTS[subject_group(level.number)], start=1):
+                subjects[(level.id, code)] = Subject.objects.create(
+                    school=school, class_level=level, name=name, code=code, display_order=order
+                )
+        pools = {}
+        assignments = []
+        for section in sections:
+            for (level_id, code), subject in subjects.items():
+                if level_id != section.class_level_id:
+                    continue
+                pool = pools.setdefault(code, [])
+                if not pool or pool[-1][1] >= 8:
+                    first, *rest = next(teachers).split(" ", 1)
+                    pool.append([self.user(f"{code.lower()}{len(pool) + 1}", Role.SUBJECT_TEACHER, first,
+                                           rest[0] if rest else ""), 0])
+                pool[-1][1] += 1
+                assignments.append(TeacherAssignment(
+                    school=school, academic_year=year, teacher=pool[-1][0], section=section, subject=subject
+                ))
+        TeacherAssignment.objects.bulk_create(assignments)
+
+        # Students and enrolments
+        students, plan = [], []
+        serial = 0
+        for section in sections:
+            number = section.class_level.number
+            kids = []
+            for _ in range(per_section):
+                girl = rng.random() < 0.48
+                first = rng.choice(GIRLS if girl else BOYS)
+                last = rng.choice(SURNAMES)
+                kids.append((first, last, girl))
+            kids.sort(key=lambda k: (k[0], k[1]))
+            for roll, (first, last, girl) in enumerate(kids, start=1):
+                serial += 1
+                parent = rng.choice(["Mr.", "Mrs."])
+                students.append(Student(
+                    school=school,
+                    admission_number=f"SPS-{serial:04d}",
+                    first_name=first,
+                    last_name=last,
+                    gender="female" if girl else "male",
+                    date_of_birth=date(2026 - 5 - number, rng.randint(1, 12), rng.randint(1, 28)),
+                    guardian_name=f"{parent} {rng.choice(BOYS if parent == 'Mr.' else GIRLS)} {last}",
+                    guardian_phone=f"9{rng.randint(100000000, 999999999)}",
+                    guardian_email=(
+                        f"{first.lower()}.{last.lower()}{serial}@example.com" if rng.random() < 0.7 else ""
+                    ),
+                ))
+                plan.append((section, roll))
+        Student.objects.bulk_create(students, batch_size=500)
+        enrolments = Enrolment.objects.bulk_create([
+            Enrolment(school=school, student=s, academic_year=year, section=sec, roll_number=roll,
+                      enrolled_on=date(2026, 4, 1))
+            for s, (sec, roll) in zip(students, plan)
+        ], batch_size=500)
+        for e, s, (sec, _) in zip(enrolments, students, plan):
+            e.student, e.section = s, sec
+        self.enrolments = enrolments
+        self.by_section = {}
+        for e in enrolments:
+            self.by_section.setdefault(e.section_id, []).append(e)
+
+        self.build_fees()
+        compute_eligibility(school, term, enrolments)
+        self.build_overrides()
+        self.decisions = {d.enrolment_id: d for d in ExamEligibility.objects.filter(school=school, term=term)}
+
+        # Exams: one per section x subject x Term 1 component
+        exams = []
+        for section in sections:
+            for (level_id, code), subject in subjects.items():
+                if level_id != section.class_level_id:
+                    continue
+                offset = subject.display_order - 1
+                exams.append(Exam(school=school, academic_year=year, component=pt, section=section,
+                                  subject=subject, held_on=date(2026, 8, 17) + timedelta(days=offset),
+                                  status=Exam.Status.MARKS_UPLOADED))
+                exams.append(Exam(school=school, academic_year=year, component=hy, section=section,
+                                  subject=subject, held_on=date(2026, 9, 14) + timedelta(days=2 * offset),
+                                  status=Exam.Status.MARKS_UPLOADED))
+        self.exams = Exam.objects.bulk_create(exams, batch_size=500)
+        for exam in self.exams:
+            exam.component = pt if exam.component_id == pt.id else hy
+
+        self.generate_marks()
+        self.planted = []
+        self.plant_errors()
+        self.write_exam_data()
+        self.write_daily_attendance()
+        self.write_manifest()
+
+    def user(self, short, role, first, last):
+        return User.objects.create(
+            username=f"{CODE}.{short}", password=self.password_hash, school=self.school, role=role,
+            first_name=first, last_name=last, phone=f"98{self.rng.randint(10000000, 99999999)}",
+        )
+
+    def build_fees(self):
+        rng = self.rng
+        demands, payments = [], []
+        self.fee_profile = {}
+        for e in self.enrolments:
+            number = e.section.class_level.number
+            t1 = Decimal(9000 + number * 600)
+            demands.append(FeeDemand(school=self.school, academic_year=self.year, enrolment=e,
+                                     label="Term 1 Fees", amount_due=t1, due_date=date(2026, 7, 15)))
+            demands.append(FeeDemand(school=self.school, academic_year=self.year, enrolment=e,
+                                     label="Term 2 Fees", amount_due=t1, due_date=date(2026, 12, 15)))
+            roll = rng.random()
+            self.fee_profile[e.id] = "paid" if roll < 0.9 else "partial" if roll < 0.94 else "unpaid"
+        FeeDemand.objects.bulk_create(demands, batch_size=500)
+        for demand in demands:
+            if demand.label != "Term 1 Fees":
+                continue
+            profile = self.fee_profile[demand.enrolment_id]
+            if profile == "unpaid":
+                continue
+            amount = demand.amount_due if profile == "paid" else (demand.amount_due / 2).quantize(Decimal("1"))
+            payments.append(Payment(
+                school=self.school, fee_demand=demand, amount=amount,
+                paid_on=date(2026, 7, rng.randint(1, 14)), mode=rng.choice(["cash", "upi", "bank_transfer"]),
+                reference=f"RCPT-{demand.enrolment_id:05d}",
+            ))
+        Payment.objects.bulk_create(payments, batch_size=500)
+
+    def build_overrides(self):
+        blocked = list(
+            ExamEligibility.objects.filter(school=self.school, term=self.term, decision=ExamEligibility.Decision.BLOCKED)
+            .select_related("enrolment__student").order_by("enrolment_id")
+        )
+        reasons = [
+            "Father hospitalised in August; family has given a written undertaking to pay by 31 October.",
+            "Fee concession application under review by the management committee.",
+        ]
+        for decision, reason in zip(blocked, reasons):
+            decision.overridden_by = self.principal
+            decision.override_reason = reason
+            decision.overridden_at = decision.computed_at
+            decision.save(update_fields=["overridden_by", "override_reason", "overridden_at"])
+
+    def may_sit(self, enrolment_id):
+        d = self.decisions.get(enrolment_id)
+        return d is None or d.may_sit_exam
+
+    def generate_marks(self):
+        rng = self.rng
+        self.ability = {e.id: min(max(rng.gauss(68, 12), 35), 97) for e in self.enrolments}
+        self.att, self.marks = {}, {}  # (exam_id, enrolment_id) -> presence / (value, is_absent)
+        subject_offset = {}
+        for exam in self.exams:
+            for e in self.by_section[exam.section_id]:
+                key = (exam.id, e.id)
+                if not self.may_sit(e.id):
+                    self.att[key], self.marks[key] = P.NOT_ELIGIBLE, (None, True)
+                    continue
+                if rng.random() < 0.015:
+                    self.att[key], self.marks[key] = P.ABSENT, (None, True)
+                    continue
+                offset = subject_offset.setdefault((e.id, exam.subject_id), rng.gauss(0, 7))
+                percent = min(max(self.ability[e.id] + offset + rng.gauss(0, 4), 20), 99)
+                value = Decimal(round(exam.component.max_marks * Decimal(percent) / 100))
+                self.att[key], self.marks[key] = P.PRESENT, (value, False)
+
+    # ------------------------------------------------------------- planting
+
+    def fingerprint(self, code, key):
+        return f"T{self.term.id}:{code}:{key}"
+
+    def plant(self, code, key, description):
+        self.planted.append({"rule": code, "fingerprint": self.fingerprint(code, key), "description": description})
+
+    def label(self, exam_id, enrolment_id=None):
+        exam = self.exam_by_id[exam_id]
+        text = f"{exam.subject.name} {exam.component.name} ({exam.section})"
+        if enrolment_id:
+            e = self.enrolment_by_id[enrolment_id]
+            text = f"{e.student.full_name}, Roll {e.roll_number}: {text}"
+        return text
+
+    def main_percents(self, enrolment_id, skip_exam=None):
+        values = []
+        for exam in self.exams:
+            if exam.component_id != self.hy.id or exam.id == skip_exam:
+                continue
+            value, absent = self.marks.get((exam.id, enrolment_id), (None, True))
+            if not absent and value is not None:
+                values.append(value / Decimal(80) * 100)
+        return values
+
+    def plant_errors(self):
+        rng = self.rng
+        self.exam_by_id = {e.id: e for e in self.exams}
+        self.enrolment_by_id = {e.id: e for e in self.enrolments}
+        protected_exams, reserved_students, used = set(), set(), set()
+
+        hy_exams = [e for e in self.exams if e.component_id == self.hy.id]
+        pt_exams = [e for e in self.exams if e.component_id == self.pt.id]
+
+        def pick_exam(pool):
+            choices = [e for e in pool if e.id not in protected_exams]
+            exam = rng.choice(choices)
+            protected_exams.add(exam.id)
+            return exam
+
+        # R01: two papers never uploaded
+        for _ in range(2):
+            exam = pick_exam(hy_exams + pt_exams)
+            for e in self.by_section[exam.section_id]:
+                self.att.pop((exam.id, e.id), None)
+                self.marks.pop((exam.id, e.id), None)
+            self.plant("R01", f"{exam.id}:-", f"Not uploaded: {self.label(exam.id)}")
+
+        # R15: one value filled down a whole column
+        exam = pick_exam(hy_exams)
+        for e in self.by_section[exam.section_id]:
+            if self.marks.get((exam.id, e.id), (None, True))[1] is False:
+                self.marks[(exam.id, e.id)] = (Decimal(40), False)
+        self.plant("R15", f"{exam.id}:-", f"Every student given 40: {self.label(exam.id)}")
+
+        # R14: one section's column pasted into another section of the same class
+        candidates = list(hy_exams)
+        rng.shuffle(candidates)
+        for source in candidates:
+            if source.id in protected_exams:
+                continue
+            target = next(
+                (t for t in hy_exams if t.subject_id == source.subject_id and t.section_id != source.section_id
+                 and t.id not in protected_exams), None)
+            if target is None:
+                continue
+            src = {e.roll_number: self.marks.get((source.id, e.id)) for e in self.by_section[source.section_id]}
+            changes = {}
+            for e in self.by_section[target.section_id]:
+                s, t = src.get(e.roll_number), self.marks.get((target.id, e.id))
+                if s and t and not s[1] and not t[1]:
+                    changes[e.id] = s
+            # Skip a pairing that would also make a strong student look like a
+            # one-subject outlier; the demo should show exactly what was planted.
+            if any(
+                (others := self.main_percents(eid, skip_exam=target.id))
+                and sum(others) / len(others) >= 75 and value[0] / Decimal(80) * 100 <= 25
+                for eid, value in changes.items()
+            ) or len(changes) < 10:
+                continue
+            for eid, value in changes.items():
+                self.marks[(target.id, eid)] = value
+            protected_exams.update({source.id, target.id})
+            low, high = sorted((source.id, target.id))
+            self.plant("R14", f"{low}:{high}", f"Column copied from {self.exam_by_id[source.id].section}: "
+                                               f"{self.label(target.id)}")
+            break
+
+        def eligible_students(predicate=lambda e: True):
+            return [e for e in self.enrolments
+                    if e.id not in reserved_students and self.may_sit(e.id) and predicate(e)]
+
+        # R09: blocked students who were let in anyway
+        blocked = [e for e in self.enrolments if not self.may_sit(e.id)]
+        for e in rng.sample(blocked, min(3, len(blocked))):
+            reserved_students.add(e.id)
+            for exam in self.exams:
+                if exam.section_id != e.section_id or exam.id in protected_exams:
+                    continue
+                pct = min(max(self.ability[e.id] + rng.gauss(0, 6), 25), 95)
+                self.att[(exam.id, e.id)] = P.PRESENT
+                self.marks[(exam.id, e.id)] = (Decimal(round(exam.component.max_marks * Decimal(pct) / 100)), False)
+            outstanding = self.decisions[e.id].outstanding_amount
+            self.plant("R09", f"-:{e.id}", f"{e.student.full_name} ({e.section}) sat exams with Rs. {outstanding} unpaid")
+
+        # R16: a student absent from every paper
+        e = rng.choice(eligible_students(lambda x: all(
+            ex.id not in protected_exams for ex in self.exams if ex.section_id == x.section_id)))
+        reserved_students.add(e.id)
+        for exam in self.exams:
+            if exam.section_id == e.section_id:
+                self.att[(exam.id, e.id)], self.marks[(exam.id, e.id)] = P.ABSENT, (None, True)
+        self.plant("R16", f"-:{e.id}", f"{e.student.full_name} ({e.section}) absent from every paper")
+
+        # R13: strong students with one implausibly low paper
+        strong = sorted(eligible_students(), key=lambda x: -self.ability[x.id])[:60]
+        rng.shuffle(strong)
+        count = 0
+        for e in strong:
+            options = [ex for ex in hy_exams if ex.section_id == e.section_id and ex.id not in protected_exams
+                       and self.marks.get((ex.id, e.id), (None, True))[1] is False]
+            if not options:
+                continue
+            exam = rng.choice(options)
+            others = self.main_percents(e.id, skip_exam=exam.id)
+            if len(others) < 2 or sum(others) / len(others) < 80:
+                continue
+            self.marks[(exam.id, e.id)] = (Decimal(10), False)
+            reserved_students.add(e.id)
+            used.add((exam.id, e.id))
+            self.plant("R13", f"{exam.id}:{e.id}", f"Topper given 10/80: {self.label(exam.id, e.id)}")
+            count += 1
+            if count == 4:
+                break
+
+        # R12: zero recorded for a present, weaker student (not an outlier)
+        weak = [x for x in eligible_students() if self.ability[x.id] < 55]
+        rng.shuffle(weak)
+        count = 0
+        for e in weak:
+            options = [ex for ex in hy_exams if ex.section_id == e.section_id and ex.id not in protected_exams
+                       and self.marks.get((ex.id, e.id), (None, True))[1] is False]
+            if not options:
+                continue
+            exam = rng.choice(options)
+            others = self.main_percents(e.id, skip_exam=exam.id)
+            if others and sum(others) / len(others) >= 70:
+                continue
+            self.marks[(exam.id, e.id)] = (Decimal(0), False)
+            reserved_students.add(e.id)
+            used.add((exam.id, e.id))
+            self.plant("R12", f"{exam.id}:{e.id}", f"Zero while present: {self.label(exam.id, e.id)}")
+            count += 1
+            if count == 2:
+                break
+
+        def pick_pairs(pool, n):
+            pairs = [(ex, e) for ex in pool if ex.id not in protected_exams
+                     for e in self.by_section[ex.section_id]
+                     if e.id not in reserved_students and (ex.id, e.id) not in used
+                     and self.att.get((ex.id, e.id)) == P.PRESENT
+                     and self.marks.get((ex.id, e.id), (None, True))[1] is False]
+            chosen = rng.sample(pairs, n)
+            used.update((ex.id, e.id) for ex, e in chosen)
+            return chosen
+
+        for exam, e in pick_pairs(pt_exams, 8):  # R05 above maximum
+            value = exam.component.max_marks + rng.randint(3, 15)
+            self.marks[(exam.id, e.id)] = (Decimal(value), False)
+            self.plant("R05", f"{exam.id}:{e.id}", f"{value}/{exam.component.max_marks}: {self.label(exam.id, e.id)}")
+        for exam, e in pick_pairs(self.exams, 12):  # R07 absent but marks
+            self.att[(exam.id, e.id)] = P.ABSENT
+            self.plant("R07", f"{exam.id}:{e.id}", f"Absent with marks: {self.label(exam.id, e.id)}")
+        for exam, e in pick_pairs(self.exams, 5):  # R02 present, marks missing
+            del self.marks[(exam.id, e.id)]
+            self.plant("R02", f"{exam.id}:{e.id}", f"Marks missing: {self.label(exam.id, e.id)}")
+        for exam, e in pick_pairs(self.exams, 3):  # R08 present but AB
+            self.marks[(exam.id, e.id)] = (None, True)
+            self.plant("R08", f"{exam.id}:{e.id}", f"Present but AB: {self.label(exam.id, e.id)}")
+        for exam, e in pick_pairs(self.exams, 3):  # R03 attendance record missing
+            del self.att[(exam.id, e.id)]
+            self.plant("R03", f"{exam.id}:{e.id}", f"No attendance record: {self.label(exam.id, e.id)}")
+
+        # R04: marks entered against a student of another section
+        count = 0
+        for exam in rng.sample(hy_exams, len(hy_exams)):
+            if exam.id in protected_exams:
+                continue
+            others = [s for s in self.sections if s.class_level_id == exam.section.class_level_id and s.id != exam.section_id]
+            stranger = rng.choice(self.by_section[rng.choice(others).id])
+            if stranger.id in reserved_students or not self.may_sit(stranger.id):
+                continue
+            self.marks[(exam.id, stranger.id)] = (Decimal(rng.randint(30, 70)), False)
+            protected_exams.add(exam.id)
+            self.plant("R04", f"{exam.id}:{stranger.id}",
+                       f"{stranger.student.full_name} ({stranger.section}) has marks in {self.label(exam.id)}")
+            count += 1
+            if count == 2:
+                break
+
+        # R10: chronic low attendance
+        self.low_attendance = set()
+        for e in rng.sample(eligible_students(), 6):
+            reserved_students.add(e.id)
+            self.low_attendance.add(e.id)
+            self.plant("R10", f"-:{e.id}", f"Attendance below 75%: {e.student.full_name} ({e.section})")
+
+    # ---------------------------------------------------------------- write
+
+    def write_exam_data(self):
+        ExamAttendance.objects.bulk_create([
+            ExamAttendance(school=self.school, exam_id=exam_id, enrolment_id=eid, presence=presence)
+            for (exam_id, eid), presence in self.att.items()
+        ], batch_size=1000)
+        MarkEntry.objects.bulk_create([
+            MarkEntry(school=self.school, exam_id=exam_id, enrolment_id=eid,
+                      marks_obtained=None if absent else value, is_absent=absent)
+            for (exam_id, eid), (value, absent) in self.marks.items()
+        ], batch_size=1000)
+        not_uploaded = {p["fingerprint"].split(":")[2] for p in self.planted if p["rule"] == "R01"}
+        Exam.objects.filter(id__in=[int(x) for x in not_uploaded]).update(status=Exam.Status.SCHEDULED)
+
+    def write_daily_attendance(self):
+        rng = self.rng
+        working = {4: 22, 5: 20, 6: 12, 7: 25, 8: 24, 9: 23}
+        rows = []
+        for e in self.enrolments:
+            rate = rng.uniform(0.55, 0.70) if e.id in self.low_attendance else rng.uniform(0.82, 0.99)
+            for month, days in working.items():
+                rows.append(DailyAttendance(school=self.school, enrolment=e, month=month, year=2026,
+                                            working_days=days, days_present=min(days, round(days * rate))))
+        DailyAttendance.objects.bulk_create(rows, batch_size=1000)
+
+    def write_manifest(self):
+        directory = settings.MEDIA_ROOT / "demo"
+        directory.mkdir(parents=True, exist_ok=True)
+        for stale in directory.glob(f"planted-{CODE}-term*.json"):
+            stale.unlink()  # left by a previous seed whose terms no longer exist
+        path = directory / f"planted-{CODE}-term{self.term.id}.json"
+        path.write_text(json.dumps(self.planted, indent=2), encoding="utf-8")
+        self.manifest_path = path
+
+    # --------------------------------------------------------------- report
+
+    def report(self):
+        by_rule = {}
+        for p in self.planted:
+            by_rule[p["rule"]] = by_rule.get(p["rule"], 0) + 1
+        self.stdout.write(self.style.SUCCESS(
+            f"\nCreated {self.school.name}: {len(self.sections)} sections, {len(self.enrolments)} students, "
+            f"{len(self.exams)} exams, {len(self.marks)} mark entries."
+        ))
+        self.stdout.write(f"Planted {len(self.planted)} errors: "
+                          + ", ".join(f"{k} x{v}" for k, v in sorted(by_rule.items())))
+        self.stdout.write(f"Manifest: {self.manifest_path}\n")
+        self.stdout.write("Logins (password for all: " + PASSWORD + ")")
+        for username, role in [
+            (f"{CODE}.principal", "Principal - everything, overrides, publishing"),
+            (f"{CODE}.admin", "School admin"),
+            (f"{CODE}.accountant", "Accountant - fees"),
+            (f"{CODE}.ct7a", "Class teacher of 7-A"),
+            (f"{CODE}.math1", "Mathematics teacher"),
+        ]:
+            self.stdout.write(f"  {username:24} {role}")

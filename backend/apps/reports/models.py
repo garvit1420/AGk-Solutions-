@@ -82,7 +82,7 @@ class SubjectResult(TenantModel):
         TermResult, on_delete=models.CASCADE, related_name="subject_results"
     )
     subject = models.ForeignKey(
-        "academics.Subject", on_delete=models.PROTECT, related_name="subject_results"
+        "academics.Subject", on_delete=models.RESTRICT, related_name="subject_results"
     )
 
     marks_obtained = models.DecimalField(

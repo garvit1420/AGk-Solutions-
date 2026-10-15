@@ -1,0 +1,388 @@
+from decimal import Decimal
+
+from django.db.models import Count, Q, Sum
+from django.shortcuts import get_object_or_404
+from rest_framework.response import Response
+from rest_framework.views import APIView
+
+from apps.academics.api import resolve_term
+from apps.api.permissions import CanConfigureSchool, CanOverride, IsSchoolStaff
+from apps.core.tenancy import school_of
+from apps.exams.models import Exam
+from apps.fees.models import ExamEligibility, FeeDemand, Payment
+from apps.fees.services import scheme_enrolments
+from apps.schools.models import Enrolment, Section
+from apps.validation.models import Discrepancy, Severity, ValidationRun
+
+from . import services
+from .models import TermResult
+
+
+def _section_for(request):
+    raw = request.query_params.get("section")
+    if not raw:
+        return None
+    return get_object_or_404(
+        Section.objects.select_related("class_level", "class_teacher"), pk=raw, school=school_of(request)
+    )
+
+
+class ComputeResultsView(APIView):
+    permission_classes = [CanConfigureSchool]
+
+    def post(self, request):
+        term = resolve_term(request)
+        count = services.compute_results(school_of(request), term)
+        return Response({"computed": count})
+
+
+class PublishResultsView(APIView):
+    permission_classes = [CanOverride]
+
+    def post(self, request):
+        term = resolve_term(request)
+        try:
+            count = services.publish_results(school_of(request), term, request.user)
+        except services.PublishBlocked as exc:
+            return Response({"detail": str(exc)}, status=409)
+        return Response({"published": count})
+
+
+class ResultListView(APIView):
+    permission_classes = [IsSchoolStaff]
+
+    def get(self, request):
+        school = school_of(request)
+        term = resolve_term(request)
+        results = (
+            TermResult.objects.filter(school=school, term=term)
+            .select_related("enrolment__student", "enrolment__section__class_level")
+            .order_by(
+                "enrolment__section__class_level__number",
+                "enrolment__section__name",
+                "enrolment__roll_number",
+            )
+        )
+        section = _section_for(request)
+        if section:
+            results = results.filter(enrolment__section=section)
+        counts = dict(
+            TermResult.objects.filter(school=school, term=term)
+            .values("status")
+            .annotate(n=Count("id"))
+            .values_list("status", "n")
+        )
+        return Response(
+            {
+                "term": term.pk,
+                "counts": counts,
+                "results": [
+                    {
+                        "id": r.pk,
+                        "student": r.enrolment.student.full_name,
+                        "admission_number": r.enrolment.student.admission_number,
+                        "section": str(r.enrolment.section),
+                        "roll_number": r.enrolment.roll_number,
+                        "total_obtained": str(r.total_obtained),
+                        "total_max": str(r.total_max),
+                        "percent": str(r.percent),
+                        "grade": r.grade,
+                        "outcome": r.outcome,
+                        "subjects_failed": r.subjects_failed,
+                        "attendance_percent": (
+                            str(r.attendance_percent) if r.attendance_percent is not None else None
+                        ),
+                        "status": r.status,
+                        "withheld_reason": r.withheld_reason,
+                    }
+                    for r in results
+                ],
+            }
+        )
+
+
+class ReportCardView(APIView):
+    permission_classes = [IsSchoolStaff]
+
+    def get(self, request, pk):
+        school = school_of(request)
+        result = get_object_or_404(
+            TermResult.objects.select_related(
+                "enrolment__student",
+                "enrolment__section__class_level",
+                "enrolment__section__class_teacher",
+                "term__exam_scheme__grade_scale",
+                "academic_year",
+                "published_by",
+            ),
+            pk=pk,
+            school=school,
+        )
+        enrolment = result.enrolment
+        section_results = TermResult.objects.filter(
+            school=school, term=result.term, enrolment__section=enrolment.section
+        ).exclude(status=TermResult.Status.WITHHELD)
+        rank = section_results.filter(percent__gt=result.percent).count() + 1
+        scale = result.term.exam_scheme.grade_scale
+        return Response(
+            {
+                "school": {
+                    "name": school.name,
+                    "address": school.address,
+                    "city": school.city,
+                    "state": school.state,
+                    "board": school.get_board_display(),
+                    "contact_phone": school.contact_phone,
+                    "contact_email": school.contact_email,
+                },
+                "academic_year": result.academic_year.name,
+                "term": result.term.name,
+                "student": {
+                    "name": enrolment.student.full_name,
+                    "admission_number": enrolment.student.admission_number,
+                    "date_of_birth": enrolment.student.date_of_birth,
+                    "guardian_name": enrolment.student.guardian_name,
+                    "section": str(enrolment.section),
+                    "roll_number": enrolment.roll_number,
+                },
+                "class_teacher": (
+                    enrolment.section.class_teacher.get_full_name()
+                    if enrolment.section.class_teacher
+                    else None
+                ),
+                "subjects": [
+                    {
+                        "subject": s.subject.name,
+                        "marks_obtained": str(s.marks_obtained) if s.marks_obtained is not None else None,
+                        "marks_max": str(s.marks_max),
+                        "percent": str(s.percent) if s.percent is not None else None,
+                        "grade": s.grade,
+                        "is_pass": s.is_pass,
+                        "was_absent": s.was_absent,
+                    }
+                    for s in result.subject_results.select_related("subject").order_by(
+                        "subject__display_order", "subject__name"
+                    )
+                ],
+                "total_obtained": str(result.total_obtained),
+                "total_max": str(result.total_max),
+                "percent": str(result.percent),
+                "grade": result.grade,
+                "outcome": result.outcome,
+                "rank_in_section": rank if result.status != TermResult.Status.WITHHELD else None,
+                "section_size": section_results.count(),
+                "attendance_percent": (
+                    str(result.attendance_percent) if result.attendance_percent is not None else None
+                ),
+                "remark": result.class_teacher_remark,
+                "status": result.status,
+                "withheld_reason": result.withheld_reason,
+                "published_at": result.published_at,
+                "grade_scale": [
+                    {"grade": b.grade, "min": str(b.min_percent), "max": str(b.max_percent)}
+                    for b in scale.bands.order_by("-min_percent")
+                ],
+            }
+        )
+
+
+class PtmSheetView(APIView):
+    """One row per student for the parent-teacher meeting."""
+
+    permission_classes = [IsSchoolStaff]
+
+    def get(self, request):
+        school = school_of(request)
+        term = resolve_term(request)
+        section = _section_for(request)
+        if section is None:
+            return Response({"detail": "Choose a section."}, status=400)
+        enrolments = list(
+            Enrolment.objects.filter(
+                school=school,
+                section=section,
+                academic_year=term.exam_scheme.academic_year,
+                status=Enrolment.Status.ACTIVE,
+            )
+            .select_related("student")
+            .order_by("roll_number")
+        )
+        attendance = services.attendance_percent_by_enrolment(school, [e.id for e in enrolments])
+        results = {
+            r.enrolment_id: r for r in TermResult.objects.filter(school=school, term=term, enrolment__in=enrolments)
+        }
+        minimum = school.minimum_attendance_percent
+        rows = []
+        for e in enrolments:
+            present, working, percent = attendance.get(e.id, (None, None, None))
+            r = results.get(e.id)
+            rows.append(
+                {
+                    "roll_number": e.roll_number,
+                    "student": e.student.full_name,
+                    "guardian_name": e.student.guardian_name,
+                    "guardian_phone": e.student.guardian_phone,
+                    "days_present": present,
+                    "working_days": working,
+                    "attendance_percent": str(percent) if percent is not None else None,
+                    "low_attendance": percent is not None and percent < minimum,
+                    "result_percent": str(r.percent) if r else None,
+                    "grade": r.grade if r else None,
+                    "outcome": r.outcome if r else None,
+                    "subjects_failed": r.subjects_failed if r else None,
+                }
+            )
+        return Response(
+            {
+                "school": school.name,
+                "section": str(section),
+                "class_teacher": section.class_teacher.get_full_name() if section.class_teacher else None,
+                "term": term.name,
+                "minimum_attendance_percent": str(minimum),
+                "rows": rows,
+            }
+        )
+
+
+class AdmitCardView(APIView):
+    """Admit cards for a section: eligible students and the exam timetable."""
+
+    permission_classes = [IsSchoolStaff]
+
+    def get(self, request):
+        school = school_of(request)
+        term = resolve_term(request)
+        section = _section_for(request)
+        if section is None:
+            return Response({"detail": "Choose a section."}, status=400)
+        exams = (
+            Exam.objects.filter(school=school, component__term=term, section=section)
+            .select_related("subject", "component")
+            .order_by("held_on", "subject__display_order")
+        )
+        decisions = {
+            d.enrolment_id: d for d in ExamEligibility.objects.filter(school=school, term=term)
+        }
+        cards, blocked = [], []
+        for e in (
+            Enrolment.objects.filter(
+                school=school,
+                section=section,
+                academic_year=term.exam_scheme.academic_year,
+                status=Enrolment.Status.ACTIVE,
+            )
+            .select_related("student")
+            .order_by("roll_number")
+        ):
+            d = decisions.get(e.id)
+            row = {
+                "roll_number": e.roll_number,
+                "student": e.student.full_name,
+                "admission_number": e.student.admission_number,
+                "guardian_name": e.student.guardian_name,
+                "date_of_birth": e.student.date_of_birth,
+            }
+            if d is not None and not d.may_sit_exam:
+                blocked.append({**row, "reason": d.reason})
+            else:
+                cards.append({**row, "eligibility_computed": d is not None})
+        return Response(
+            {
+                "school": school.name,
+                "board": school.get_board_display(),
+                "section": str(section),
+                "term": term.name,
+                "academic_year": term.exam_scheme.academic_year.name,
+                "timetable": [
+                    {
+                        "subject": x.subject.name,
+                        "component": x.component.name,
+                        "max_marks": str(x.component.max_marks),
+                        "held_on": x.held_on,
+                    }
+                    for x in exams
+                ],
+                "cards": cards,
+                "blocked": blocked,
+            }
+        )
+
+
+class DashboardView(APIView):
+    """The whole pipeline at a glance for one term."""
+
+    permission_classes = [IsSchoolStaff]
+
+    def get(self, request):
+        school = school_of(request)
+        term = resolve_term(request)
+        year = term.exam_scheme.academic_year
+        enrolment_ids = list(scheme_enrolments(school, term).values_list("id", flat=True))
+
+        due = FeeDemand.objects.filter(school=school, enrolment_id__in=enrolment_ids).aggregate(
+            total=Sum("amount_due")
+        )["total"] or Decimal("0")
+        paid = Payment.objects.filter(
+            school=school, fee_demand__enrolment_id__in=enrolment_ids
+        ).aggregate(total=Sum("amount"))["total"] or Decimal("0")
+
+        eligibility = ExamEligibility.objects.filter(school=school, term=term)
+        exams = Exam.objects.filter(school=school, component__term=term).annotate(
+            marks_count=Count("mark_entries")
+        )
+        open_findings = Discrepancy.objects.filter(
+            school=school, term=term, status=Discrepancy.Status.OPEN
+        )
+        last_run = ValidationRun.objects.filter(school=school, term=term).order_by("-created_at").first()
+        results = dict(
+            TermResult.objects.filter(school=school, term=term)
+            .values("status")
+            .annotate(n=Count("id"))
+            .values_list("status", "n")
+        )
+
+        return Response(
+            {
+                "term": {"id": term.pk, "name": term.name, "academic_year": year.name},
+                "students": len(enrolment_ids),
+                "sections": Section.objects.filter(
+                    school=school, class_level__in=term.exam_scheme.class_levels.all()
+                ).count(),
+                "fees": {
+                    "due": str(due),
+                    "collected": str(min(paid, due)),
+                    "percent_collected": (
+                        str((min(paid, due) / due * 100).quantize(Decimal("0.1"))) if due else "0"
+                    ),
+                },
+                "eligibility": {
+                    "computed": eligibility.count(),
+                    "eligible": eligibility.filter(decision=ExamEligibility.Decision.ELIGIBLE).count(),
+                    "blocked": eligibility.filter(
+                        decision=ExamEligibility.Decision.BLOCKED, overridden_by__isnull=True
+                    ).count(),
+                    "withheld": eligibility.filter(
+                        decision=ExamEligibility.Decision.RESULT_WITHHELD, overridden_by__isnull=True
+                    ).count(),
+                    "overridden": eligibility.filter(overridden_by__isnull=False).count(),
+                },
+                "exams": {
+                    "total": exams.count(),
+                    "uploaded": exams.filter(marks_count__gt=0).count(),
+                },
+                "validation": {
+                    "last_run": last_run.created_at if last_run else None,
+                    "open_blockers": open_findings.filter(severity=Severity.BLOCKER).count(),
+                    "open_warnings": open_findings.filter(severity=Severity.WARNING).count(),
+                    "open_info": open_findings.filter(severity=Severity.INFO).count(),
+                    "closed": Discrepancy.objects.filter(school=school, term=term)
+                    .filter(~Q(status=Discrepancy.Status.OPEN))
+                    .count(),
+                },
+                "results": {
+                    "draft": results.get(TermResult.Status.DRAFT, 0),
+                    "published": results.get(TermResult.Status.PUBLISHED, 0),
+                    "withheld": results.get(TermResult.Status.WITHHELD, 0),
+                },
+            }
+        )

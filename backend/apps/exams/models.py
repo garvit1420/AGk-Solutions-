@@ -31,7 +31,7 @@ class Exam(TenantModel):
         "schools.AcademicYear", on_delete=models.CASCADE, related_name="exams"
     )
     component = models.ForeignKey(
-        "academics.AssessmentComponent", on_delete=models.PROTECT, related_name="exams"
+        "academics.AssessmentComponent", on_delete=models.RESTRICT, related_name="exams"
     )
     section = models.ForeignKey(
         "schools.Section", on_delete=models.CASCADE, related_name="exams"
