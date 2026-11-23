@@ -1,206 +1,294 @@
 # AGK Results
 
-**A web app that helps schools produce correct exam results.** Teachers enter
-marks, the software checks them for mistakes, and once everything is clean it
-prints report cards. One installation can serve many schools, and each school
-only ever sees its own data.
+**A web app that helps schools produce correct, error-free exam results.** Teachers enter marks, a 14-rule discrepancy engine catches mistakes and cross-checks eligibility, and once verified, staff can compute term/annual results, apply RTE Act-compliant promotion rules, and generate print-ready report cards and admit cards. One installation serves multiple schools with complete data isolation.
 
-Minor project, 7th semester CSE, MBM University Jodhpur.
-Team: Avnee Dadhich, Garvit Chourasia, Kuldeep Singh.
+Minor project, 7th semester B.Tech CSE, MBM University Jodhpur.  
+**Team**: Er. Avnee Dadhich, Er. Garvit Chourasia, Er. Kuldeep Rajpurohit.
 
 ---
 
-## What problem does it solve?
+## 1. What Problem Does It Solve?
 
-In most schools, results are made by hand in Excel: marks from many teachers are
-copied into one sheet, totals are added, and mistakes slip through onto report
-cards. This software replaces that with a pipeline where **every step is checked
-against the one before it**:
+In most schools, results are processed manually using spreadsheets: marks from multiple teachers are copy-pasted across workbooks, manual totals lead to errors, and discrepancies slip unnoticed onto printed report cards. 
+
+**AGK Results** replaces manual spreadsheet consolidation with an automated, sequential pipeline where **every step is checked against the one before it**:
 
 ```
-Student list  ->  Fees  ->  Exam eligibility  ->  Marks entry
-                                                      |
-                                                      v
-   Report cards  <-  Results  <-  Fix problems  <-  Automatic checks
+[1. Student List & Onboarding]
+             │
+             ▼
+[2. Fees & Eligibility Gate] (RTE compliance, Principal override)
+             │
+             ▼
+[3. Exam Marks & Attendance] (Excel download/upload or web sheet)
+             │
+             ▼
+[4. Discrepancy Engine] (14 automated checks: planted vs detected)
+             │
+             ▼
+[5. Results & Promotion] (Term 1, Term 2, Annual weighted promotion)
+             │
+             ▼
+[6. Print & Publishing] (Report cards, Annual cards, Admit cards, PTM sheets)
 ```
 
-For example, the checks catch: a student marked **absent** who still has marks,
-marks higher than the paper's maximum, a student **blocked for unpaid fees** who
-sat the exam anyway, a whole column of marks copied into the wrong class, and
-teachers who have not uploaded yet. Results cannot be published until every
-serious problem is fixed.
+The system ensures that **results cannot be published until all blocking discrepancies are investigated and resolved**.
 
-## What it can do
+---
 
-- **Onboard a school**: import its student list from Excel and its photos from a
-  ZIP; print **ID cards** (front and back, 10 to an A4 sheet)
-- **Fees and eligibility**: record payments, block exams for unpaid fees (older
-  classes) or withhold the report card (younger classes, as the RTE Act requires),
-  principal can override with a written reason
-- **Marks**: teachers download an Excel sheet for their subject, fill it in and
-  upload it; a sheet with any bad row is rejected whole, with the row number
-- **14 automatic checks** and a screen to fix or explain each problem
-- **Results**: term results, a yearly result with a promotion decision, report
-  cards, parent-teacher-meeting sheets and admit cards (print or save as PDF)
-- **Per-school look**: each school gets its own colour, logo, and ID card and
-  report card design
-- **Audit log**: who changed what, when, and why
+## 2. Core Features & Capabilities
 
-## Set it up (about 10 minutes)
+- **Pipeline Dashboard & Analytics**:
+  - Live pipeline tracker showing progress across fees, exams, discrepancies, and results.
+  - Interactive charts: Grade distribution, Open discrepancies by rule, Class-wise score averages, and Annual promotion breakdown.
+  - Quick term switching (Term 1 / Term 2) with instant context updates across all views.
 
-You need **Python 3.13** and **Node 22**. Open two terminals in this folder.
+- **Fees & Exam Eligibility Gate (Step 1)**:
+  - Automated eligibility calculation based on outstanding fees.
+  - **RTE Act Compliance**: Students in primary/elementary classes (Classes 1–8) are never barred from taking exams; their report cards are withheld instead.
+  - **Principal Override**: Principal can grant exam eligibility to blocked students with a mandatory written audit reason.
+  - One-click demo fee payments and receipt recording.
 
-**1. Backend** (Windows PowerShell shown; on Mac/Linux use `source .venv/bin/activate` and `cp`)
+- **Exams & Marks Ingestion (Step 2)**:
+  - Download pre-formatted subject-wise Excel marksheet templates.
+  - Upload marks via Excel spreadsheet with instant row-level error reporting, or edit directly in the web sheet.
+  - Tracks teacher submission status: identifies pending papers and teachers who have not uploaded.
+  - Per-teacher view: Subject teachers can only view and upload their assigned subjects.
 
-```powershell
+- **Automated Discrepancy Engine (Step 3)**:
+  - 14 strict validation rules running across completeness, validity, cross-referencing, and statistical anomalies:
+    - `R01`: Exam paper not uploaded yet *(Blocker)*
+    - `R02`: Student present but marks missing *(Blocker)*
+    - `R03`: Marks entered without attendance record *(Blocker)*
+    - `R04`: Student enrolled in different section *(Blocker)*
+    - `R05`: Marks exceed paper maximum or below 0 *(Blocker)*
+    - `R07`: Student marked absent on roll but has marks *(Blocker)*
+    - `R08`: Student marked present on roll but given 'AB' in marks *(Blocker)*
+    - `R09`: Ineligible student sat exam without override *(Blocker)*
+    - `R10`: Monthly attendance below minimum threshold *(Warning)*
+    - `R12`: Zero marks while marked present *(Warning)*
+    - `R13`: Single subject performance far below student's average *(Warning)*
+    - `R14`: Identical mark pattern across sections *(Warning)*
+    - `R15`: Identical mark for every student in class *(Warning)*
+    - `R16`: Student absent from all scheduled exams *(Info)*
+  - Class teachers and administrators can resolve discrepancies with explanatory notes.
+
+- **Results & Promotion Decisions (Step 4)**:
+  - **Term Results**: Compute totals, percentages, grades, and pass/fail/incomplete statuses per term.
+  - **Annual Weighted Results**: Combine Term 1 and Term 2 according to school weightings (e.g., 50% + 50%).
+  - **Configurable Promotion Rules**:
+    - Automatic promotion up to no-detention limit (Class 8 default, RTE Act) with remedial subject tracking.
+    - Above cut-off: Passing criteria, compartment eligibility (failing up to $N$ subjects), or detention.
+    - Students barred for fees marked as `Incomplete` rather than failed.
+
+- **Print-Ready Documents**:
+  - Term Report Cards and Annual Report Cards.
+  - Admit Cards for exam entry with roll numbers and student details.
+  - Parent-Teacher Meeting (PTM) broadsheets with section-wide marks overview.
+
+- **Multi-Tenancy & School Onboarding**:
+  - Strict school data isolation based on authenticated session context.
+  - Student directory with live debounced search and pagination.
+  - Excel student onboarding and bulk photo ZIP upload (matched by admission number).
+
+---
+
+## 3. Technology Stack
+
+- **Backend**:
+  - Python 3.12+ / 3.13
+  - Django 5.2 & Django REST Framework (DRF)
+  - Database: SQLite (local development) / PostgreSQL (production with `psycopg`)
+  - Session Security: `HttpOnly`, `SameSite=Lax` session cookies with Argon2 password hashing
+  - Static Asset Serving: WhiteNoise with compressed manifest storage
+- **Frontend**:
+  - React 19 & TypeScript
+  - Vite & Tailwind CSS v4
+  - Routing: React Router v7 with route-level lazy loading
+  - State & Server Sync: TanStack React Query v5
+  - Icons & UI: Lucide React & Radix / shadcn/ui components
+
+---
+
+## 4. Local Development Setup
+
+### Prerequisites
+- **Python 3.12 or 3.13**
+- **Node.js 20 or 22**
+
+### Step 1: Backend Setup
+
+In your first terminal:
+
+```bash
+# Navigate to backend
 cd backend
-python -m venv .venv
-.venv\Scripts\activate
-pip install -r requirements-dev.txt
 
-copy .env.example .env
+# Create and activate virtual environment
+python3 -m venv .venv
+source .venv/bin/activate       # On Windows: .venv\Scripts\activate
+
+# Install dependencies
+pip install -r requirements.txt
+
+# Configure environment variables
+cp .env.example .env
+```
+
+Generate a random secret key and set it in `backend/.env`:
+```bash
 python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"
 ```
 
-Open the new `backend\.env` file and paste that long text after `SECRET_KEY=`.
-Then:
-
-```powershell
+Apply database migrations and populate the demo school:
+```bash
 python manage.py migrate
-python manage.py seed_demo --reset      # a ready-made demo school, takes ~20 seconds
+python manage.py seed_demo --reset
 python manage.py runserver
 ```
 
-**2. Frontend** (second terminal)
+> **Demo Seed Data**: Creates **Sunrise Public School** with 1,200 students across Classes 1–10, 40 sections, fee records, Term 1 & Term 2 exams, and **53 planted errors** in Term 1 to test the discrepancy engine.
 
-```powershell
+### Step 2: Frontend Setup
+
+In a second terminal:
+
+```bash
+# Navigate to frontend
 cd frontend
+
+# Install packages and start dev server
 npm install
 npm run dev
 ```
 
-**3. Open http://127.0.0.1:5173 and log in:**
+Open **http://127.0.0.1:5173** in your browser.
 
-| Username | Password | Role |
+---
+
+## 5. Demo Accounts & Evaluation Workflow
+
+All demo accounts share the password: `Sunrise@2026`
+
+| Username | Role | Scope of Access |
 |---|---|---|
-| `sunrise.principal` | `Sunrise@2026` | Principal (can do everything) |
-| `sunrise.accountant` | `Sunrise@2026` | Fees only |
-| `sunrise.ct7a` | `Sunrise@2026` | Class teacher of 7-A |
-| `sunrise.math1` | `Sunrise@2026` | Maths teacher (sees only their own subject) |
+| `sunrise.principal` | Principal | Full access: fee overrides, run discrepancy checks, publish results |
+| `sunrise.accountant` | Accountant | Fees and payment recording only |
+| `sunrise.ct7a` | Class Teacher (7-A) | Attendance, section marks, and discrepancy resolution for Class 7-A |
+| `sunrise.math1` | Subject Teacher | Marks entry for assigned Mathematics papers only |
 
-The demo school has 1,200 students and **53 mistakes planted on purpose**. Open
-**Discrepancy check**, press **Run discrepancy check**, and it should report
-*planted 53, found 53*.
+### Evaluation Quick-Test Flow
+1. **Login** as `sunrise.principal`.
+2. **Dashboard**: View high-level metrics, grade distribution, and open blockers.
+3. **Discrepancy Check**: Navigate to **Discrepancy check** and click **Run discrepancy check**.
+   - Notice that it flags **"Planted 53 · Found 53"**.
+   - Filter by rule or section, open any discrepancy, and review or resolve it.
+4. **Fees**: View students blocked for fees; test the **Override** option with a reason.
+5. **Results**:
+   - Check **Term results** for any section.
+   - Switch to **Annual result & promotion** to view weighted promotion decisions (Promoted, Compartment, Detained).
+   - Click **Print report card** or **Admit cards** to view print-ready layouts.
 
-## Use it for a real school
+---
 
-Instead of the demo, create the school and import its own data:
+## 6. Single-Service Mode (Production & Demo)
 
-```powershell
-python manage.py create_school --name "Sunrise Public School" --code sunrise --year 2026-27 --city Jodhpur --state Rajasthan
-```
+To serve both frontend and backend through a single port (8000) using WhiteNoise without needing a separate Vite dev server:
 
-It asks for the principal's password. Log in as `sunrise.principal`, go to
-**Students**, download the Excel template, fill in the school's students and
-upload it. Then upload the photos ZIP (each file named by admission number, like
-`SPS-0001.jpg`) and print the ID cards.
-
-To change a school's colour, logo or card design later, open
-http://127.0.0.1:8000/admin/ (log in with a superuser from
-`python manage.py createsuperuser`) and edit the school's **Appearance** section.
-
-## Who can do what
-
-| Role | Can do |
-|---|---|
-| Principal | Everything, including fee overrides and publishing results |
-| Admin | School setup, imports, computing results |
-| Accountant | Fees |
-| Class teacher | Fix problems in their class |
-| Subject teacher | Upload marks for their own subjects only |
-
-## Run it as one program (for a demo)
-
-```powershell
+```bash
+# Build the frontend bundle
 cd frontend
 npm run build
-cd ..\backend
+
+# Run the backend
+cd ../backend
 python manage.py runserver
 ```
 
-Now http://127.0.0.1:8000 serves the app, the API and the admin together, so the
-frontend does not need to run separately.
+Open **http://127.0.0.1:8000/** to view the unified web application.
 
-## How the code is organised
+---
+
+## 7. Deployment Guide (Free Hosting)
+
+Because AGK Results is configured to serve the React SPA directly from Django via WhiteNoise, the entire project can be hosted as a **single unified Web Service on free platforms like Render**:
+
+### Deploying on Render (Free Web Service)
+
+1. Add a production WSGI server (`gunicorn`) to `backend/requirements.txt`:
+   ```text
+   gunicorn==23.0.0
+   ```
+2. Create a new **Web Service** on [Render](https://render.com) connected to your repository.
+3. Configure settings:
+   - **Environment**: `Python 3`
+   - **Build Command**:
+     ```bash
+     cd frontend && npm install && npm run build && cd ../backend && pip install -r requirements.txt && python manage.py migrate && python manage.py seed_demo --reset
+     ```
+   - **Start Command**:
+     ```bash
+     cd backend && gunicorn config.wsgi:application
+     ```
+4. Set Environment Variables in Render:
+   - `DJANGO_SETTINGS_MODULE`: `config.settings.prod`
+   - `SECRET_KEY`: `<generated-random-secret-key>`
+   - `ALLOWED_HOSTS`: `.onrender.com`
+   - `CSRF_TRUSTED_ORIGINS`: `https://<your-service-name>.onrender.com`
+   - `DATABASE_URL`: `sqlite:///db.sqlite3` (or attach a free PostgreSQL instance from Render/Neon)
+
+---
+
+## 8. Project Architecture & Directory Layout
 
 ```
-backend/    Django + Django REST Framework: the data, the rules, the security
-frontend/   React + TypeScript: the screens
+.
+├── backend/
+│   ├── apps/
+│   │   ├── academics/    # Exam schemes, grade scales, subjects
+│   │   ├── accounts/     # User roles (Principal, Teacher, Accountant) & auth
+│   │   ├── api/          # Unified DRF router and viewset endpoints
+│   │   ├── audit/        # Audit trails (who modified marks/overrides & why)
+│   │   ├── core/         # SPA root view, demo seed management commands
+│   │   ├── exams/        # Marks, attendance, Excel template parser & generator
+│   │   ├── fees/         # Fee structures, payment records, eligibility engine
+│   │   ├── ingestion/    # Spreadsheet parsing and validation utilities
+│   │   ├── reports/      # Term & Annual result calculation and promotion logic
+│   │   ├── schools/      # Multi-tenant School, ClassLevel, Section, Student models
+│   │   └── validation/   # 14 discrepancy rules and evaluation engine
+│   ├── config/           # Django settings (base, dev, prod) and URL routing
+│   └── manage.py
+├── frontend/
+│   ├── src/
+│   │   ├── components/   # AppShell, Sidebar, charts, UploadBox, UI elements
+│   │   ├── features/
+│   │   │   ├── auth/         # Login screen and authentication guards
+│   │   │   ├── dashboard/    # KPI cards, pipeline tracker, and analytics charts
+│   │   │   ├── exams/        # Marksheet uploads, grid editor, teacher progress
+│   │   │   ├── fees/         # Fee registers and principal override dialogues
+│   │   │   ├── print/        # Report cards, PTM sheets, admit card layouts
+│   │   │   ├── results/      # Term & Annual results with promotion tabs
+│   │   │   ├── students/     # Student search, section directory
+│   │   │   └── validation/   # Discrepancy inspection and resolution interface
+│   │   ├── lib/          # API client, formatting helpers
+│   │   └── types/        # TypeScript data contracts matching DRF serializers
+│   └── vite.config.ts
+└── README.md
 ```
 
-| Folder | What is in it |
-|---|---|
-| `backend/apps/schools` | Schools, students, classes; importing; photos; ID card data |
-| `backend/apps/fees` | Fees and exam eligibility |
-| `backend/apps/exams` | Marks, exam attendance, monthly attendance |
-| `backend/apps/validation` | The 14 checks (`rules.py`) and how they run (`engine.py`) |
-| `backend/apps/reports` | Term and yearly results |
-| `backend/apps/audit` | The audit log |
-| `frontend/src/features` | One folder per screen |
-| `frontend/src/features/print/templates` | Each school's ID card and report card designs |
+---
 
-Built with Django 5.2, Django REST Framework, React 19, TypeScript, Vite,
-Tailwind CSS and shadcn/ui. It uses SQLite while developing and PostgreSQL in
-production (change one line, `DATABASE_URL` in `backend/.env`).
+## 9. Testing & Quality Verification
 
-## Giving a school its own design
+Run automated test suites and linters:
 
-A school picks a design in its settings. To add a new one:
-
-1. Add it to `ID_CARD_TEMPLATES` or `REPORT_CARD_TEMPLATES` in
-   `backend/apps/schools/themes.py`.
-2. Write the matching component in `frontend/src/features/print/templates/` and
-   register it there (`idCardTemplates.ts`, or add a case in `ReportHeader.tsx`).
-
-## Security, in short
-
-Student records are sensitive, so these are deliberate:
-
-- **Schools are walled off.** The school always comes from the logged-in user,
-  never from the URL or request, and every query is filtered by it.
-- **Login uses a secure session cookie** that scripts cannot read; nothing is
-  kept in browser storage. Passwords are hashed with Argon2.
-- **Photos and uploaded sheets are never public files.** They are served only to
-  logged-in staff of the same school, and deleted when the student or school is.
-- **Uploads are treated as untrusted**: size limits, real file-type checks, and
-  photos are re-encoded (which also strips camera location data).
-- **Important rules live in the database**, such as "an absent student has no
-  marks" and "an override needs a written reason".
-
-## Common problems
-
-| Problem | Fix |
-|---|---|
-| `ModuleNotFoundError` or `manage.py` cannot import Django | Activate the virtual environment first (`.venv\Scripts\activate`) |
-| Login says it cannot reach the server | The backend is not running; start `python manage.py runserver` |
-| "SECRET_KEY" error on start | You skipped pasting the key into `backend\.env` |
-| Page says the build is missing (port 8000) | Run `npm run build` in `frontend`, or use the dev server on port 5173 |
-| Fees, Exams, Results pages say the exam scheme is not set up | A new school has no exam terms yet; use the demo (`seed_demo --reset`) or set them up in the admin |
-| Port already in use | Another copy is running; close it, or stop the process using port 8000 or 5173 |
-
-## Not built yet
-
-Planned next, in this order: importing teachers and their classes from Excel;
-daily attendance entry by class teachers; a parent portal with real fee payment
-(Razorpay); report cards sent to parents on WhatsApp.
-
-## Tests
-
-```powershell
+```bash
+# Backend unit & regression tests
 cd backend
 python manage.py test
 
-cd ..\frontend
+# Frontend type checks and code formatting
+cd ../frontend
 npx tsc -b
 npm run lint
 ```
