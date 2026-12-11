@@ -11,7 +11,9 @@ No token is ever returned to JavaScript. The session lives in an HttpOnly
 cookie that page scripts cannot read.
 """
 
-from django.contrib.auth import authenticate, login, logout
+from django.contrib.auth import authenticate, login, logout, update_session_auth_hash
+from django.contrib.auth.password_validation import validate_password
+from django.core.exceptions import ValidationError as DjangoValidationError
 from django.views.decorators.csrf import ensure_csrf_cookie
 from django.utils.decorators import method_decorator
 from rest_framework import serializers, status
@@ -147,3 +149,55 @@ class LogoutView(APIView):
     def post(self, request):
         logout(request)
         return Response({"authenticated": False})
+
+class ChangePasswordSerializer(serializers.Serializer):
+    current_password = serializers.CharField(max_length=128, trim_whitespace=False)
+    new_password = serializers.CharField(max_length=128, trim_whitespace=False)
+
+
+class ChangePasswordView(APIView):
+    """Lets a user replace their password. Required of a new parent login before
+    anything else works, because its first password was printed on a sheet."""
+
+    permission_classes = [IsAuthenticated]
+    throttle_scope = "login"
+
+    def post(self, request):
+        serializer = ChangePasswordSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        user = request.user
+        current = serializer.validated_data["current_password"]
+        new = serializer.validated_data["new_password"]
+
+        if not user.check_password(current):
+            return Response(
+                {"current_password": ["That is not your current password."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        if new == current:
+            return Response(
+                {"new_password": ["Choose a password different from the current one."]},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+        try:
+            validate_password(new, user)
+        except DjangoValidationError as exc:
+            return Response({"new_password": list(exc.messages)}, status=status.HTTP_400_BAD_REQUEST)
+
+        user.set_password(new)
+        user.must_change_password = False
+        user.save(update_fields=["password", "must_change_password"])
+        # Changing the password invalidates every session; keep this one alive.
+        update_session_auth_hash(request, user)
+
+        if user.school_id:
+            AuditLog.objects.create(
+                school=user.school,
+                actor=user,
+                action=AuditLog.Action.PASSWORD_CHANGED,
+                summary=f"{user.username} changed their password",
+                target_model="accounts.User",
+                target_id=str(user.pk),
+                ip_address=_client_ip(request),
+            )
+        return Response({"changed": True, "user": _serialise_user(user, school_of(request))})

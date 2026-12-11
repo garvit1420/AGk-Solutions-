@@ -206,6 +206,8 @@ export interface UploadResponse {
   status?: string
   rows_total?: number
   rows_imported?: number
+  classes_created?: number
+  sections_created?: number
   errors?: UploadError[]
   detail?: string
   unapplied_amount?: string
@@ -462,4 +464,207 @@ export interface AnnualReportCard {
   withheld_reason: string
   published_at: string | null
   grade_scale: ReportCard['grade_scale']
+}
+
+// --- Fee payments, the parent portal and parent logins ---------------------
+
+export interface Receipt {
+  id: number
+  student: string
+  admission_number: string
+  section: string
+  amount: string
+  mode: string
+  mode_label: string
+  reference: string
+  paid_by: string | null
+  paid_at: string
+  balance_after: string
+  fully_paid: boolean
+  /** Made through the simulated gateway: no real money moved. */
+  is_demo: boolean
+}
+
+export interface ReceiptFeed {
+  today: { count: number; total: string }
+  results: Receipt[]
+}
+
+export interface ParentDemand {
+  id: number
+  label: string
+  due_date: string
+  amount_due: string
+  paid: string
+  outstanding: string
+  status: 'paid' | 'partial' | 'unpaid' | 'overdue'
+}
+
+export interface ParentEligibility {
+  term: string
+  decision: string
+  label: string
+  may_sit_exam: boolean
+  overridden: boolean
+}
+
+/** One published (or held-back) result in a parent's portal. */
+export interface ParentResult {
+  kind: 'term' | 'annual'
+  id: number
+  title: string
+  /** Held back, e.g. for unpaid fees. Then there are no marks, only a note. */
+  held: boolean
+  note: string
+  percent: string | null
+  grade: string | null
+  outcome: string | null
+  outcome_label: string | null
+  published_at: string | null
+}
+
+export interface ParentChild {
+  student_id: number
+  name: string
+  admission_number: string
+  enrolment_id: number | null
+  section: string | null
+  roll_number: number | null
+  due: string
+  paid: string
+  outstanding: string
+  demands: ParentDemand[]
+  eligibility: ParentEligibility[]
+  receipts: Receipt[]
+  results: ParentResult[]
+}
+
+export interface ParentOverview {
+  school: string
+  academic_year: string | null
+  gateway: { name: string; simulated: boolean }
+  children: ParentChild[]
+}
+
+export interface ParentLoginSummary {
+  students: number
+  linked: number
+  waiting_for_login: number
+  no_phone: number
+  per_run: number
+}
+
+export interface ParentLogin {
+  username: string
+  /** Shown once, at creation. Null for a login that already existed. */
+  password: string | null
+  guardian: string
+  phone: string
+  children: string[]
+  is_new: boolean
+}
+
+export interface ParentLoginResult extends ParentLoginSummary {
+  created: number
+  logins: ParentLogin[]
+}
+
+export interface TeachingSubject {
+  id: number
+  name: string
+  code: string
+  assignment_id: number | null
+  teacher: string | null
+  mine: boolean
+  has_marks: boolean
+  can_release: boolean
+}
+
+export interface TeachingSection {
+  id: number
+  label: string
+  class_number: number
+  subjects: TeachingSubject[]
+}
+
+export interface TeachingOverview {
+  academic_year: string
+  can_choose: boolean
+  sections: TeachingSection[]
+}
+
+export interface SetupClass {
+  id: number
+  number: number
+  name: string
+  sections: number
+  subjects: number
+  scheme: string | null
+}
+
+export interface SetupTerm {
+  id: number
+  name: string
+  weight_percent: string
+  components: { name: string; max_marks: string }[]
+  papers_total: number
+  papers_missing: number
+}
+
+export interface SetupScheme {
+  id: number
+  name: string
+  classes: string[]
+  terms: SetupTerm[]
+}
+
+export interface SetupStatus {
+  year: { id: number; name: string } | null
+  classes: SetupClass[]
+  schemes: SetupScheme[]
+  papers_missing: number
+}
+
+export interface PapersResult {
+  created: number
+  already_there: number
+  warnings: string[]
+}
+
+export interface ClassSheetCell {
+  obtained: string | null
+  complete: boolean
+  absent: boolean
+}
+
+export interface ClassSheetResult {
+  id: number
+  status: 'draft' | 'published' | 'withheld'
+  total_obtained: string
+  total_max: string
+  percent: string
+  grade: string
+  outcome: string
+  remark: string
+  withheld_reason: string
+}
+
+export interface ClassSheetStudent {
+  enrolment_id: number
+  roll_number: number
+  name: string
+  admission_number: string
+  cells: Record<string, ClassSheetCell>
+  result: ClassSheetResult | null
+}
+
+export interface ClassSheet {
+  term: { id: number; name: string }
+  section: { id: number; label: string }
+  sections: { id: number; label: string }[]
+  in_scheme: boolean
+  subject_max: string
+  subjects: { id: number; name: string; teacher: string | null; students_complete: number; students_total: number }[]
+  students: ClassSheetStudent[]
+  results_made: number
 }

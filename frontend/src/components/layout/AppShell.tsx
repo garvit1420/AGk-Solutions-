@@ -4,15 +4,19 @@ import {
   Award,
   CalendarRange,
   FileSpreadsheet,
+  GraduationCap,
   IndianRupee,
+  KeyRound,
   LayoutDashboard,
   LogOut,
+  School,
   Menu,
+  Settings,
   ShieldAlert,
   Users,
   X,
 } from 'lucide-react'
-import { NavLink, Outlet, useLocation, useNavigate } from 'react-router'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 
 import { Select } from '@/components/common'
 import { Logo } from '@/components/Logo'
@@ -65,7 +69,13 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   },
   {
     title: 'Records',
-    items: [{ to: '/students', label: 'Students', icon: Users, roles: STAFF }],
+    items: [
+      { to: '/students', label: 'Students', icon: Users, roles: STAFF },
+      { to: '/setup', label: 'School setup', icon: Settings, roles: ['principal', 'admin'] },
+      { to: '/my-class', label: 'Class report cards', icon: School, roles: ['class_teacher'] },
+      { to: '/my-classes', label: 'My classes', icon: GraduationCap, roles: ['class_teacher', 'subject_teacher'] },
+      { to: '/my-classes', label: 'Class assignments', icon: GraduationCap, roles: ['principal', 'admin'] },
+    ],
   },
 ]
 
@@ -180,6 +190,14 @@ function Shell() {
             <div className="truncate text-sm font-medium text-white">{displayName}</div>
             <div className="truncate text-xs text-sidebar-foreground/70">{user.role_label}</div>
           </div>
+          <Link
+            to="/change-password"
+            className="rounded-md p-2 text-sidebar-foreground hover:bg-sidebar-accent hover:text-white"
+            aria-label="Change password"
+            title="Change password"
+          >
+            <KeyRound className="size-4" />
+          </Link>
           <button
             type="button"
             onClick={handleLogout}

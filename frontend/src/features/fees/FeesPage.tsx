@@ -21,6 +21,7 @@ import { apiFetch } from '@/lib/api'
 import { formatRupees } from '@/lib/format'
 import type { FeeRow, FeeStatus, UploadResponse } from '@/types/api'
 import { UploadBox } from '@/components/UploadBox'
+import { PaymentFeed } from './PaymentFeed'
 
 export function FeesPage() {
   const user = useCurrentUser()
@@ -83,6 +84,8 @@ export function FeesPage() {
       />
       {notice && <SuccessAlert>{notice}</SuccessAlert>}
       <ErrorAlert error={compute.error ?? remind.error} />
+
+      <PaymentFeed limit={6} />
 
       {fees.data && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">

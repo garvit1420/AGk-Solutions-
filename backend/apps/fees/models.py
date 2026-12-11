@@ -86,10 +86,19 @@ class Payment(TenantModel):
         CHEQUE = "cheque", "Cheque"
         UPI = "upi", "UPI"
         BANK_TRANSFER = "bank_transfer", "Bank Transfer"
+        ONLINE = "online", "Online (Parent Portal)"
         DEMO = "demo", "Demo Payment"
 
     fee_demand = models.ForeignKey(
         FeeDemand, on_delete=models.CASCADE, related_name="payments"
+    )
+    receipt = models.ForeignKey(
+        "fees.PaymentReceipt",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payments",
+        help_text="The single receipt this part of a payment belongs to.",
     )
     amount = models.DecimalField(
         max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))]
@@ -190,3 +199,46 @@ class ExamEligibility(TenantModel):
         if self.is_overridden:
             return True
         return self.decision == self.Decision.ELIGIBLE
+
+class PaymentReceipt(TenantModel):
+    """One payment event for one student, however many demands it settled.
+
+    A single payment is split across the student's oldest unpaid demands, which
+    makes several :class:`Payment` rows. The receipt is the whole event: what the
+    parent paid, how, and what they still owe afterwards. It is what the
+    principal's live feed and the parent's receipt list read.
+    """
+
+    enrolment = models.ForeignKey(
+        "schools.Enrolment", on_delete=models.CASCADE, related_name="payment_receipts"
+    )
+    amount = models.DecimalField(
+        max_digits=10, decimal_places=2, validators=[MinValueValidator(Decimal("0.01"))]
+    )
+    mode = models.CharField(max_length=20, choices=Payment.Mode.choices)
+    reference = models.CharField(max_length=60, blank=True, help_text="Receipt or transaction id.")
+    paid_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="payment_receipts",
+        help_text="The parent who paid online, or the staff member who recorded it.",
+    )
+    balance_after = models.DecimalField(
+        max_digits=10, decimal_places=2, help_text="What the student still owes after this payment."
+    )
+    is_demo = models.BooleanField(
+        default=False, help_text="Made through the simulated gateway: no real money moved."
+    )
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        indexes = [models.Index(fields=["school", "-created_at"])]
+
+    def __str__(self):
+        return f"{self.enrolment.student.full_name}: {self.amount} ({self.get_mode_display()})"
+
+    @property
+    def is_fully_paid(self):
+        return self.balance_after <= Decimal("0")

@@ -1,6 +1,16 @@
 from django.db.models import Count, Q
+from django.http import HttpResponse
+from rest_framework.response import Response
+from rest_framework.views import APIView
 
+from apps.api.permissions import CanConfigureSchool
+from apps.audit.models import AuditLog
 from apps.api.viewsets import ConfigurableResourceViewSet
+from apps.core.tenancy import school_of
+from apps.ingestion.sheets import SheetError
+from apps.ingestion.validators import validate_spreadsheet
+
+from . import guardians, importer
 
 from .models import AcademicYear, ClassLevel, Enrolment, Section, Student
 from .serializers import (
@@ -79,3 +89,90 @@ class EnrolmentViewSet(ConfigurableResourceViewSet):
             if value:
                 queryset = queryset.filter(**{field: value})
         return queryset
+
+
+class StudentTemplateView(APIView):
+    """The blank student sheet, with the column headings the importer expects."""
+
+    permission_classes = [CanConfigureSchool]
+
+    def get(self, request):
+        response = HttpResponse(
+            importer.template_bytes(),
+            content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        )
+        response["Content-Disposition"] = 'attachment; filename="student-list-template.xlsx"'
+        return response
+
+
+class StudentUploadView(APIView):
+    """Creates students and their enrolments from a filled sheet.
+
+    Only the principal and school admins may do this. A sheet with any invalid
+    row is rejected whole and reports every problem row at once.
+    """
+
+    permission_classes = [CanConfigureSchool]
+    throttle_scope = "uploads"
+
+    def post(self, request):
+        uploaded = request.FILES.get("file")
+        if uploaded is None:
+            return Response({"detail": "Attach the student sheet as 'file'."}, status=400)
+        try:
+            validate_spreadsheet(uploaded)
+        except Exception as exc:  # Django's ValidationError carries a message list
+            return Response({"detail": " ".join(getattr(exc, "messages", [str(exc)]))}, status=400)
+
+        try:
+            batch, result = importer.import_student_sheet(school_of(request), uploaded, request.user)
+        except importer.NoCurrentYear as exc:
+            return Response({"detail": str(exc)}, status=409)
+        except SheetError as exc:
+            return Response({"detail": str(exc)}, status=400)
+
+        return Response(
+            {
+                "batch": batch.pk,
+                "status": batch.status,
+                "rows_total": result.rows_total,
+                "rows_imported": result.students_created,
+                "classes_created": result.classes_created,
+                "sections_created": result.sections_created,
+                "errors": result.errors,
+            },
+            status=400 if result.errors else 200,
+        )
+
+class ParentLoginSummaryView(APIView):
+    """How many students already have a parent login, and how many are waiting."""
+
+    permission_classes = [CanConfigureSchool]
+
+    def get(self, request):
+        return Response(guardians.summary(school_of(request)))
+
+
+class ParentLoginCreateView(APIView):
+    """Creates parent logins for students that have a guardian phone but no login.
+
+    The temporary passwords are in this response and nowhere else: they are stored
+    only as hashes, so the caller must save or print them now.
+    """
+
+    permission_classes = [CanConfigureSchool]
+    throttle_scope = "uploads"
+
+    def post(self, request):
+        school = school_of(request)
+        logins = guardians.create_parent_logins(school)
+        if logins:
+            AuditLog.objects.create(
+                school=school,
+                actor=request.user,
+                action=AuditLog.Action.PARENT_LOGINS_CREATED,
+                summary=f"Created or extended {len(logins)} parent logins",
+                target_model="accounts.User",
+                after={"logins": len(logins), "new": sum(1 for x in logins if x["is_new"])},
+            )
+        return Response({"created": len(logins), "logins": logins, **guardians.summary(school)})

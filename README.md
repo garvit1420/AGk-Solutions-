@@ -89,7 +89,20 @@ The system ensures that **results cannot be published until all blocking discrep
 - **Multi-Tenancy & School Onboarding**:
   - Strict school data isolation based on authenticated session context.
   - Student directory with live debounced search and pagination.
-  - Excel student onboarding and bulk photo ZIP upload (matched by admission number).
+  - Excel student onboarding (Principal/Admin): download a template, upload the filled sheet. Every row is validated and a sheet with any bad row is rejected whole. Missing classes and sections are created automatically.
+
+- **Parent Portal & Online Fee Payment**:
+  - Principal/Admin create parent logins in one click from the guardian phone numbers already on file (siblings share one login). Each login gets a random temporary password, shown once, which the parent must change at first sign-in.
+  - Parents see only their own children: fee breakdown, what is due, exam eligibility, and payment receipts. They can pay all or part of the outstanding fees; payment clears the student's fee block immediately.
+  - Parents also see their child's **published** term and annual results and can open and print the full marksheet. Drafts are never shown, and a result withheld for unpaid fees is listed as "on hold" with the reason, without any marks.
+  - Principal, Admin and Accountant get a **live fee-payment feed** on the Dashboard and the Fees page ("Aarav (7-A) paid ₹5,000, fees fully paid"), refreshed every 15 seconds.
+  - **Payments are simulated.** The built-in gateway approves every payment and moves no real money; such receipts are flagged *Demo* and the portal says so. A real provider (Razorpay, PayU, ...) needs the school's merchant keys and plugs in at `backend/apps/fees/gateway.py`, set via the `PAYMENT_GATEWAY` environment variable.
+
+### School Setup & Teacher Self-Service
+
+- **School setup** (principal/admin, `/setup`): four repeatable steps that take a new school from an empty database to marks entry with no Django admin: the academic year, subjects per class, the exam structure (terms, weights and exams such as "Half Yearly, 80 marks", with a default CBSE-style grade scale), and a one-click creation of every exam paper (one per section, subject and exam). Existing rows are skipped, never duplicated. Co-scholastic subjects get no marks papers. Run step 4 again after adding a section or subject.
+- **My classes** (`/my-classes`): teachers choose the section and subject they teach. A section-subject pair has exactly one teacher, enforced by a database constraint, so a second teacher is told who already has it. A teacher can undo a mistaken choice until marks exist for it; after that only the principal or an admin can release it. Choosing a class is what authorises mark entry for it.
+- **Class report cards** (class teacher, `/my-class`): every subject's marks for the teacher's own section side by side, with who teaches each subject and how many students' marks are in. The class teacher builds draft report cards for their section only (published ones never change), writes a remark per child (kept when the cards are rebuilt, locked once published), and opens each card. Publishing stays with the principal.
 
 ---
 

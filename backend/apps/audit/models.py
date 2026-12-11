@@ -22,6 +22,13 @@ class AuditLog(TenantModel):
         RESULT_PUBLISHED = "result_published", "Result Published"
         SCHEME_CHANGED = "scheme_changed", "Exam Scheme Changed"
         LOGIN_FAILED = "login_failed", "Failed Login Attempt"
+        STUDENTS_IMPORTED = "students_imported", "Students Imported"
+        PARENT_LOGINS_CREATED = "parent_logins_created", "Parent Logins Created"
+        PASSWORD_CHANGED = "password_changed", "Password Changed"
+        CLASS_CLAIMED = "class_claimed", "Teacher Chose a Class"
+        CLASS_RELEASED = "class_released", "Teacher Class Released"
+        SCHOOL_SETUP = "school_setup", "School Setup Changed"
+        REMARK_CHANGED = "remark_changed", "Report Card Remark Changed"
 
     actor = models.ForeignKey(
         "accounts.User",

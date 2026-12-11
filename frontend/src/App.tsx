@@ -3,8 +3,12 @@ import { createBrowserRouter, Navigate, RouterProvider } from 'react-router'
 import { FullPageSpinner } from '@/components/FullPage'
 import { AppShell } from '@/components/layout/AppShell'
 import { LoginPage } from '@/features/auth/LoginPage'
+import { ChangePasswordPage } from '@/features/auth/ChangePasswordPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
+import { ConfigureOnly, ParentOnly, StaffOnly } from '@/features/auth/RoleGate'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
+import { ParentShell } from '@/features/parent/ParentShell'
+import { SetupShell } from '@/features/setup/SetupShell'
 
 // Less-used screens load on first visit, keeping the initial download small.
 const router = createBrowserRouter([
@@ -13,6 +17,53 @@ const router = createBrowserRouter([
     element: <RequireAuth />,
     HydrateFallback: FullPageSpinner,
     children: [
+      // Reached by anyone signed in; forced on a parent with a temporary password.
+      { path: 'change-password', element: <ChangePasswordPage /> },
+      // Marksheets: staff open any, a parent only their own child's (the server enforces it).
+      {
+        path: 'print/report-card/:resultId',
+        lazy: async () => ({ Component: (await import('@/features/print/PrintPages')).ReportCardPage }),
+      },
+      {
+        path: 'print/annual-card/:resultId',
+        lazy: async () => ({ Component: (await import('@/features/print/PrintPages')).AnnualReportCardPage }),
+      },
+      // Parents get their own portal. Everything below is staff-only.
+      {
+        element: <ParentOnly />,
+        children: [
+          {
+            element: <ParentShell />,
+            children: [
+              {
+                path: 'parent',
+                lazy: async () => ({
+                  Component: (await import('@/features/parent/ParentHomePage')).ParentHomePage,
+                }),
+              },
+            ],
+          },
+        ],
+      },
+      {
+        element: <StaffOnly />,
+        children: [
+      // School setup sits outside the staff shell: a new school has no exam
+      // terms yet and the shell cannot open without them.
+      {
+        element: <ConfigureOnly />,
+        children: [
+          {
+            element: <SetupShell />,
+            children: [
+              {
+                path: 'setup',
+                lazy: async () => ({ Component: (await import('@/features/setup/SetupPage')).SetupPage }),
+              },
+            ],
+          },
+        ],
+      },
       {
         element: <AppShell />,
         children: [
@@ -22,6 +73,14 @@ const router = createBrowserRouter([
           {
             path: 'exams/:examId',
             lazy: async () => ({ Component: (await import('@/features/exams/ExamSheetPage')).ExamSheetPage }),
+          },
+          {
+            path: 'my-class',
+            lazy: async () => ({ Component: (await import('@/features/class/MyClassPage')).MyClassPage }),
+          },
+          {
+            path: 'my-classes',
+            lazy: async () => ({ Component: (await import('@/features/teaching/MyClassesPage')).MyClassesPage }),
           },
           {
             path: 'validation',
@@ -39,18 +98,12 @@ const router = createBrowserRouter([
         ],
       },
       // Printable pages render without the app's sidebar and header.
-      {
-        path: 'print/report-card/:resultId',
-        lazy: async () => ({ Component: (await import('@/features/print/PrintPages')).ReportCardPage }),
-      },
-      {
-        path: 'print/annual-card/:resultId',
-        lazy: async () => ({ Component: (await import('@/features/print/PrintPages')).AnnualReportCardPage }),
-      },
       { path: 'print/ptm', lazy: async () => ({ Component: (await import('@/features/print/PrintPages')).PtmSheetPage }) },
       {
         path: 'print/admit-cards',
         lazy: async () => ({ Component: (await import('@/features/print/PrintPages')).AdmitCardsPage }),
+      },
+        ],
       },
     ],
   },

@@ -1,7 +1,9 @@
 import { type ReactNode, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
+import { useNavigate } from 'react-router'
 
 import { FullPageMessage, FullPageSpinner } from '@/components/FullPage'
+import { useCurrentUser } from '@/features/auth/currentUser'
 import { apiFetch } from '@/lib/api'
 import type { TermList } from '@/types/api'
 import { TermContext } from './termContext'
@@ -13,6 +15,8 @@ export function TermProvider({ children }: { children: ReactNode }) {
     staleTime: 5 * 60_000,
   })
   const [chosen, setChosen] = useState<number | null>(null)
+  const user = useCurrentUser()
+  const navigate = useNavigate()
 
   if (terms.isPending) return <FullPageSpinner />
   if (terms.isError) {
@@ -33,7 +37,13 @@ export function TermProvider({ children }: { children: ReactNode }) {
     return (
       <FullPageMessage
         title="No exam terms set up"
-        description="Create an exam scheme with terms for the current academic year in the admin, or load the demo data with: python manage.py seed_demo"
+        description={
+          user.role === 'principal' || user.role === 'admin'
+            ? 'Finish the school setup (subjects, exam structure and papers) to start using the portal.'
+            : 'The school setup is not finished yet. Please ask the principal to finish it.'
+        }
+        actionLabel={user.role === 'principal' || user.role === 'admin' ? 'Open school setup' : undefined}
+        onAction={() => navigate('/setup')}
       />
     )
   }

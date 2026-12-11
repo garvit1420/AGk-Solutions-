@@ -43,11 +43,13 @@ def attendance_percent_by_enrolment(school, enrolment_ids):
 
 
 @transaction.atomic
-def compute_results(school, term):
+def compute_results(school, term, section=None):
     """(Re)computes draft results for every student under the term's scheme.
 
-    Published results are never recomputed: what a parent received stays on
-    record exactly as issued.
+    With ``section`` only that section's students are done, which is what a
+    class teacher does for their own class. Published results are never
+    recomputed: what a parent received stays on record exactly as issued, and
+    a remark the class teacher wrote on a draft is carried over to its new copy.
     """
     scheme = term.exam_scheme
     components = [c for c in term.components.all() if c.counts_toward_total]
@@ -61,6 +63,8 @@ def compute_results(school, term):
         ).values_list("enrolment_id", flat=True)
     )
     enrolments = [e for e in enrolments if e.id not in published]
+    if section is not None:
+        enrolments = [e for e in enrolments if e.section_id == section.id]
 
     subjects_by_level = defaultdict(list)
     for subject in Subject.objects.filter(
@@ -86,6 +90,11 @@ def compute_results(school, term):
     }
     attendance = attendance_percent_by_enrolment(school, [e.id for e in enrolments])
 
+    remarks = dict(
+        TermResult.objects.filter(school=school, term=term, enrolment__in=enrolments)
+        .exclude(class_teacher_remark="")
+        .values_list("enrolment_id", "class_teacher_remark")
+    )
     TermResult.objects.filter(
         school=school, term=term, enrolment__in=enrolments
     ).delete()  # drafts and withheld only; cascades to subject rows
@@ -164,6 +173,7 @@ def compute_results(school, term):
             outcome=outcome,
             subjects_failed=failed,
             attendance_percent=att[2] if att else None,
+            class_teacher_remark=remarks.get(enrolment.id, ""),
             status=TermResult.Status.WITHHELD if withheld else TermResult.Status.DRAFT,
             withheld_reason=(decision.reason if withheld else ""),
         )

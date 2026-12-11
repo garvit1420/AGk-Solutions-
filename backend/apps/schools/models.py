@@ -246,3 +246,27 @@ class Enrolment(TenantModel):
 
     def __str__(self):
         return f"{self.student.full_name} - {self.section} (Roll {self.roll_number})"
+
+class GuardianLink(TenantModel):
+    """Lets a parent's login see, and pay fees for, one student.
+
+    A parent with two children has two links; a child with two guardians can be
+    linked to two logins. The link is what the parent portal checks before it
+    shows or charges anything, so a parent can never reach another family's child.
+    """
+
+    user = models.ForeignKey(
+        "accounts.User", on_delete=models.CASCADE, related_name="guardian_links"
+    )
+    student = models.ForeignKey(Student, on_delete=models.CASCADE, related_name="guardian_links")
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["school", "user", "student"], name="one_guardian_link_per_pair"
+            )
+        ]
+        indexes = [models.Index(fields=["school", "user"])]
+
+    def __str__(self):
+        return f"{self.user.username} -> {self.student.full_name}"

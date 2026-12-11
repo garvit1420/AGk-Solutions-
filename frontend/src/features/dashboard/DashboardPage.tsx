@@ -20,6 +20,7 @@ import { ErrorAlert, SeverityBadge } from '@/components/common'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCurrentUser } from '@/features/auth/currentUser'
+import { PaymentFeed } from '@/features/fees/PaymentFeed'
 import { useTerm } from '@/features/term/termContext'
 import { apiFetch } from '@/lib/api'
 import { formatDateTime, formatRupees } from '@/lib/format'
@@ -28,6 +29,9 @@ import type { DashboardData } from '@/types/api'
 
 // Reserved status colours: always shown with an icon and a text label.
 const STATUS = { good: '#0ca30c', warning: '#fab219', critical: '#d03b3b', neutral: '#8a8984' }
+
+// Same roles the server allows to read fee payments.
+const FEE_ROLES = new Set(['principal', 'admin', 'accountant'])
 
 function greeting() {
   const hour = new Date().getHours()
@@ -107,6 +111,8 @@ export function DashboardPage() {
           </div>
 
           <Pipeline d={d} />
+
+          {FEE_ROLES.has(user.role) && <PaymentFeed />}
 
           <div className="grid gap-4 lg:grid-cols-5">
             <Card className="lg:col-span-3">

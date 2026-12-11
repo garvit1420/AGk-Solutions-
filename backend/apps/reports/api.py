@@ -119,6 +119,12 @@ class ReportCardView(APIView):
             pk=pk,
             school=school,
         )
+        return self.build(school, result)
+
+    @staticmethod
+    def build(school, result):
+        """The term report card as a response. Shared with the parent portal, so a
+        parent is shown exactly the sheet the school would print."""
         enrolment = result.enrolment
         section_results = TermResult.objects.filter(
             school=school, term=result.term, enrolment__section=enrolment.section
@@ -536,6 +542,11 @@ class AnnualReportCardView(APIView):
             pk=pk,
             school=school,
         )
+        return self.build(school, result)
+
+    @staticmethod
+    def build(school, result):
+        """The annual report card as a response. Shared with the parent portal."""
         enrolment = result.enrolment
         terms = list(result.exam_scheme.terms.order_by("sequence"))
         ranked = AnnualResult.objects.filter(

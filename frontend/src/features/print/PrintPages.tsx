@@ -6,6 +6,7 @@ import { useNavigate, useParams, useSearchParams } from 'react-router'
 import { ErrorAlert } from '@/components/common'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useCurrentUser } from '@/features/auth/currentUser'
 import { apiFetch } from '@/lib/api'
 import { formatDate } from '@/lib/format'
 import type { AdmitCards, AnnualReportCard, PtmSheet, ReportCard } from '@/types/api'
@@ -43,9 +44,14 @@ const cell = 'border border-neutral-400 px-2 py-1'
 
 export function ReportCardPage() {
   const { resultId } = useParams()
+  // A parent is served by the endpoint that only returns their own child's published card.
+  const isParent = useCurrentUser().role === 'parent'
   const card = useQuery({
     queryKey: ['report-card', resultId],
-    queryFn: ({ signal }) => apiFetch<ReportCard>(`/results/${resultId}/report-card/`, { signal }),
+    queryFn: ({ signal }) =>
+      apiFetch<ReportCard>(isParent ? `/parent/report-card/term/${resultId}/` : `/results/${resultId}/report-card/`, {
+        signal,
+      }),
   })
   if (card.isPending) return <Skeleton className="m-4 h-[80vh]" />
   if (card.isError) return <div className="p-4"><ErrorAlert error={card.error} fallback="Could not load this report card." /></div>
@@ -325,9 +331,14 @@ const PROMOTION_STYLE: Record<string, string> = {
 
 export function AnnualReportCardPage() {
   const { resultId } = useParams()
+  const isParent = useCurrentUser().role === 'parent'
   const card = useQuery({
     queryKey: ['annual-card', resultId],
-    queryFn: ({ signal }) => apiFetch<AnnualReportCard>(`/results/annual/${resultId}/report-card/`, { signal }),
+    queryFn: ({ signal }) =>
+      apiFetch<AnnualReportCard>(
+        isParent ? `/parent/report-card/annual/${resultId}/` : `/results/annual/${resultId}/report-card/`,
+        { signal },
+      ),
   })
   if (card.isPending) return <Skeleton className="m-4 h-[80vh]" />
   if (card.isError)

@@ -44,6 +44,12 @@ class CanResolveDiscrepancies(RolePermission):
     allowed_roles = constants.RESOLUTION_ROLES
 
 
+class CanManageClass(RolePermission):
+    """The class teacher's page. Which section is checked by the view itself."""
+
+    allowed_roles = constants.RESOLUTION_ROLES
+
+
 class CanManageFees(RolePermission):
     allowed_roles = constants.FEE_ROLES
 
@@ -56,6 +62,20 @@ class CanOverride(RolePermission):
 
 class IsSchoolStaff(RolePermission):
     allowed_roles = constants.STAFF_ROLES
+
+
+class IsParent(RolePermission):
+    """A parent's login. Blocked until the temporary password has been changed."""
+
+    allowed_roles = (constants.Role.PARENT,)
+
+    def has_permission(self, request, view):
+        if not super().has_permission(request, view):
+            return False
+        if request.user.must_change_password:
+            self.message = "Change your temporary password before using the portal."
+            return False
+        return True
 
 
 class ReadOnlyForStaff(HasSchool):

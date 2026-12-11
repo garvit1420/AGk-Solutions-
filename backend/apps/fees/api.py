@@ -1,7 +1,8 @@
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
-from django.db.models import Sum
+from django.db.models import Count, Sum
+from django.utils import timezone
 from django.shortcuts import get_object_or_404
 from rest_framework import serializers
 from rest_framework.response import Response
@@ -16,7 +17,7 @@ from apps.ingestion.validators import validate_spreadsheet
 from apps.schools.models import Enrolment
 
 from . import services
-from .models import ExamEligibility, FeeDemand, Payment
+from .models import ExamEligibility, FeeDemand, Payment, PaymentReceipt
 
 
 class FeeStatusView(APIView):
@@ -224,7 +225,7 @@ class FeeUploadView(APIView):
                 school=school, academic_year=year, status=Enrolment.Status.ACTIVE
             ).select_related("student", "section__class_level")
         }
-        modes = {m.value for m in Payment.Mode if m != Payment.Mode.DEMO}
+        modes = {m.value for m in Payment.Mode if m not in (Payment.Mode.DEMO, Payment.Mode.ONLINE)}
         errors, parsed = [], []
         for row_number, values in raw_rows:
             admission = str(values.get(admission_col) or "").strip()
@@ -272,4 +273,36 @@ class FeeUploadView(APIView):
             services.compute_eligibility(school, term, enrolments=[p[0] for p in parsed])
         return Response(
             {"batch": batch.pk, "rows_imported": len(parsed), "unapplied_amount": str(unapplied)}
+        )
+
+class ReceiptFeedView(APIView):
+    """Recent fee payments, newest first: what the principal watches for
+    "this student's fees have just been paid".
+
+    ``?mode=online`` narrows it to payments made by parents through the portal.
+    """
+
+    permission_classes = [CanManageFees]
+
+    def get(self, request):
+        school = school_of(request)
+        try:
+            limit = max(1, min(int(request.query_params.get("limit", 20)), 100))
+        except ValueError:
+            limit = 20
+        receipts = PaymentReceipt.objects.filter(school=school)
+        mode = request.query_params.get("mode")
+        if mode:
+            receipts = receipts.filter(mode=mode)
+        today = receipts.filter(created_at__date=timezone.localdate()).aggregate(
+            count=Count("id"), total=Sum("amount")
+        )
+        rows = receipts.select_related(
+            "enrolment__student", "enrolment__section__class_level", "paid_by"
+        )[:limit]
+        return Response(
+            {
+                "today": {"count": today["count"], "total": str((today["total"] or Decimal("0")).quantize(Decimal("0.01")))},
+                "results": [services.receipt_row(r) for r in rows],
+            }
         )

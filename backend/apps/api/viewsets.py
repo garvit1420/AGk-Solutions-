@@ -10,11 +10,13 @@ from rest_framework import viewsets
 
 from apps.core.tenancy import school_of
 
-from .permissions import CanConfigureSchool, HasSchool
+from .permissions import CanConfigureSchool, IsSchoolStaff
 
 
 class TenantScopedViewSet(viewsets.ModelViewSet):
-    permission_classes = [HasSchool]
+    # School staff only. Parents also belong to a school, but must never be able
+    # to list its students, enrolments or guardians' contact details.
+    permission_classes = [IsSchoolStaff]
 
     # No DELETE by default. Removing a year, class, subject or student cascades
     # into exams and marks and would silently erase academic history; records
@@ -39,12 +41,12 @@ class ConfigurableResourceViewSet(TenantScopedViewSet):
 
     def get_permissions(self):
         if self.action in ("list", "retrieve"):
-            return [HasSchool()]
+            return [IsSchoolStaff()]
         return [CanConfigureSchool()]
 
 
 class TenantReadOnlyViewSet(viewsets.ReadOnlyModelViewSet):
-    permission_classes = [HasSchool]
+    permission_classes = [IsSchoolStaff]
 
     def get_queryset(self):
         return super().get_queryset().for_school(school_of(self.request))

@@ -213,10 +213,18 @@ REST_FRAMEWORK = {
         # Caps password guessing against the login endpoint.
         "login": "10/min",
         "uploads": "30/hour",
+        "payments": "20/hour",
     },
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
     "EXCEPTION_HANDLER": "apps.api.exceptions.exception_handler",
 }
+
+
+# --- Fee payments ---------------------------------------------------------
+# "simulated" approves every parent payment without moving real money. See
+# apps/fees/gateway.py for how a real provider plugs in.
+
+PAYMENT_GATEWAY = env("PAYMENT_GATEWAY", default="simulated")
 
 
 # --- Uploads --------------------------------------------------------------

@@ -8,10 +8,11 @@ from django.db import transaction
 from django.db.models import Sum
 from django.utils import timezone
 
+from apps.academics.models import Term
 from apps.audit.models import AuditLog
 from apps.schools.models import Enrolment
 
-from .models import ExamEligibility, FeeDemand, Payment
+from .models import ExamEligibility, FeeDemand, Payment, PaymentReceipt
 
 ZERO = Decimal("0")
 
@@ -113,13 +114,40 @@ def compute_eligibility(school, term, enrolments=None):
     return len(enrolments)
 
 
-@transaction.atomic
 def record_payment(school, enrolment, amount, *, mode, reference="", user=None, is_demo=False):
     """Applies ``amount`` to the student's oldest unsettled demands first.
 
     Returns the amount that could not be applied because nothing was owed.
     """
+    _, unapplied = apply_payment(
+        school, enrolment, amount, mode=mode, reference=reference, user=user, is_demo=is_demo
+    )
+    return unapplied
+
+
+@transaction.atomic
+def apply_payment(school, enrolment, amount, *, mode, reference="", user=None, is_demo=False):
+    """Like :func:`record_payment`, but also returns the receipt it issued.
+
+    Returns ``(receipt, unapplied)``. The receipt is ``None`` when nothing was
+    owed, so no receipt (and no entry in the principal's feed) is created for it.
+    """
     remaining = Decimal(amount)
+    owed_before = total_outstanding(school, enrolment)
+    applied_total = min(remaining, owed_before)
+    if applied_total <= ZERO:
+        return None, remaining
+
+    receipt = PaymentReceipt.objects.create(
+        school=school,
+        enrolment=enrolment,
+        amount=applied_total,
+        mode=mode,
+        reference=reference,
+        paid_by=user,
+        balance_after=owed_before - applied_total,
+        is_demo=is_demo,
+    )
     demands = FeeDemand.objects.filter(school=school, enrolment=enrolment).order_by("due_date", "id")
     for demand in demands:
         if remaining <= ZERO:
@@ -131,6 +159,7 @@ def record_payment(school, enrolment, amount, *, mode, reference="", user=None, 
         Payment.objects.create(
             school=school,
             fee_demand=demand,
+            receipt=receipt,
             amount=part,
             mode=mode,
             reference=reference,
@@ -153,7 +182,22 @@ def record_payment(school, enrolment, amount, *, mode, reference="", user=None, 
             target_id=str(enrolment.pk),
             after={"amount": str(applied), "mode": mode, "reference": reference},
         )
-    return remaining
+    return receipt, remaining
+
+
+def refresh_eligibility(school, enrolment):
+    """Recomputes this student's eligibility for every term they are assessed in.
+
+    Called after a payment so a parent who clears the dues is unblocked at once,
+    without waiting for someone to press "Compute eligibility".
+    """
+    terms = Term.objects.filter(
+        school=school,
+        exam_scheme__academic_year_id=enrolment.academic_year_id,
+        exam_scheme__class_levels=enrolment.section.class_level_id,
+    ).select_related("exam_scheme")
+    for term in terms:
+        compute_eligibility(school, term, enrolments=[enrolment])
 
 
 def total_outstanding(school, enrolment):
@@ -219,3 +263,23 @@ def send_fee_reminders(school, term):
         )
         sent += 1
     return sent, skipped
+
+def receipt_row(receipt):
+    """A receipt as the API reports it. Select ``enrolment__student``,
+    ``enrolment__section__class_level`` and ``paid_by`` beforehand."""
+    enrolment = receipt.enrolment
+    return {
+        "id": receipt.pk,
+        "student": enrolment.student.full_name,
+        "admission_number": enrolment.student.admission_number,
+        "section": str(enrolment.section),
+        "amount": str(receipt.amount),
+        "mode": receipt.mode,
+        "mode_label": receipt.get_mode_display(),
+        "reference": receipt.reference,
+        "paid_by": receipt.paid_by.get_full_name() or receipt.paid_by.username if receipt.paid_by else None,
+        "paid_at": receipt.created_at,
+        "balance_after": str(receipt.balance_after),
+        "fully_paid": receipt.is_fully_paid,
+        "is_demo": receipt.is_demo,
+    }

@@ -2,9 +2,13 @@ from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from apps.academics import api as academics_api
+from apps.academics import school_setup_api, teaching_api
 from apps.exams import api as exams_api
 from apps.fees import api as fees_api
+from apps.fees import parent_api
 from apps.reports import api as reports_api
+from apps.reports import class_api
+from apps.reports import parent_api as reports_parent_api
 from apps.schools import api as schools_api
 from apps.validation import api as validation_api
 
@@ -25,7 +29,21 @@ urlpatterns = [
     path("auth/session/", views.SessionView.as_view(), name="session"),
     path("auth/login/", views.LoginView.as_view(), name="login"),
     path("auth/logout/", views.LogoutView.as_view(), name="logout"),
+    path("auth/change-password/", views.ChangePasswordView.as_view(), name="change-password"),
+    # Student onboarding. Listed before the router so "template" and "upload"
+    # are not mistaken for a student id.
+    path("students/template/", schools_api.StudentTemplateView.as_view(), name="student-template"),
+    path("students/upload/", schools_api.StudentUploadView.as_view(), name="student-upload"),
     path("terms/", academics_api.TermListView.as_view(), name="terms"),
+    # School setup: year, subjects, exam structure, papers
+    path("setup/", school_setup_api.SetupStatusView.as_view(), name="setup"),
+    path("setup/year/", school_setup_api.SetupYearView.as_view(), name="setup-year"),
+    path("setup/subjects/", school_setup_api.SetupSubjectsView.as_view(), name="setup-subjects"),
+    path("setup/scheme/", school_setup_api.SetupSchemeView.as_view(), name="setup-scheme"),
+    path("setup/papers/", school_setup_api.SetupPapersView.as_view(), name="setup-papers"),
+    # Teachers choose the classes they teach
+    path("teaching/", teaching_api.TeachingView.as_view(), name="teaching"),
+    path("teaching/<int:pk>/", teaching_api.TeachingReleaseView.as_view(), name="teaching-release"),
     path("dashboard/", reports_api.DashboardView.as_view(), name="dashboard"),
     # Fees and eligibility
     path("fees/", fees_api.FeeStatusView.as_view(), name="fees"),
@@ -34,6 +52,14 @@ urlpatterns = [
     path("fees/demo-payment/", fees_api.DemoPaymentView.as_view(), name="demo-payment"),
     path("fees/reminders/", fees_api.FeeReminderView.as_view(), name="fee-reminders"),
     path("fees/upload/", fees_api.FeeUploadView.as_view(), name="fee-upload"),
+    path("fees/receipts/", fees_api.ReceiptFeedView.as_view(), name="fee-receipts"),
+    # Parent portal
+    path("parent/children/", parent_api.ChildrenView.as_view(), name="parent-children"),
+    path("parent/pay/", parent_api.PayView.as_view(), name="parent-pay"),
+    path("parent/report-card/term/<int:pk>/", reports_parent_api.ParentTermReportCardView.as_view(), name="parent-term-card"),
+    path("parent/report-card/annual/<int:pk>/", reports_parent_api.ParentAnnualReportCardView.as_view(), name="parent-annual-card"),
+    path("parents/summary/", schools_api.ParentLoginSummaryView.as_view(), name="parent-login-summary"),
+    path("parents/create-logins/", schools_api.ParentLoginCreateView.as_view(), name="parent-login-create"),
     # Exams and marks
     path("exams/", exams_api.ExamListView.as_view(), name="exams"),
     path("exams/pending-teachers/", exams_api.ExamPendingTeachersView.as_view(), name="pending-teachers"),
@@ -54,6 +80,10 @@ urlpatterns = [
     path("results/publish/", reports_api.PublishResultsView.as_view(), name="results-publish"),
     path("results/<int:pk>/report-card/", reports_api.ReportCardView.as_view(), name="report-card"),
     path("results/ptm/", reports_api.PtmSheetView.as_view(), name="ptm-sheet"),
+    # The class teacher's own class
+    path("class/sheet/", class_api.ClassSheetView.as_view(), name="class-sheet"),
+    path("class/compute/", class_api.ClassComputeView.as_view(), name="class-compute"),
+    path("class/remark/<int:pk>/", class_api.ClassRemarkView.as_view(), name="class-remark"),
     path("results/admit-cards/", reports_api.AdmitCardView.as_view(), name="admit-cards"),
     path("results/annual/", reports_api.AnnualListView.as_view(), name="annual-results"),
     path("results/annual/compute/", reports_api.AnnualComputeView.as_view(), name="annual-compute"),

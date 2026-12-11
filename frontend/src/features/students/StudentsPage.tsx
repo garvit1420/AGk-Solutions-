@@ -1,9 +1,13 @@
 import { useState } from 'react'
-import { ChevronLeft, ChevronRight, Search } from 'lucide-react'
+import { useQueryClient } from '@tanstack/react-query'
+import { ChevronLeft, ChevronRight, Download, Search, Upload } from 'lucide-react'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
+import { SuccessAlert } from '@/components/common'
+import { UploadBox } from '@/components/UploadBox'
+import { ParentLoginsPanel } from './ParentLoginsPanel'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -15,13 +19,21 @@ import {
   TableHeader,
   TableRow,
 } from '@/components/ui/table'
+import { useCurrentUser } from '@/features/auth/currentUser'
 import { useStudents } from '@/features/school/queries'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
-import { ApiError } from '@/lib/api'
+import { ApiError, apiFetch } from '@/lib/api'
+import type { UploadResponse } from '@/types/api'
 
 const PAGE_SIZE = 50
+// Same roles the server allows to add students (principal and school admin).
+const ONBOARDING_ROLES = new Set(['principal', 'admin'])
 
 export function StudentsPage() {
+  const user = useCurrentUser()
+  const queryClient = useQueryClient()
+  const canAdd = ONBOARDING_ROLES.has(user.role)
+  const [notice, setNotice] = useState<string | null>(null)
   const [searchInput, setSearchInput] = useState('')
   const [page, setPage] = useState(1)
   const search = useDebouncedValue(searchInput.trim())
@@ -59,6 +71,55 @@ export function StudentsPage() {
           />
         </div>
       </div>
+
+      {canAdd && (
+        <Card className="py-4">
+          <CardContent className="grid gap-3">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <h2 className="text-sm font-medium">Add students from Excel</h2>
+                <p className="text-xs text-muted-foreground">
+                  Download the template, fill one row per student (admission no., name, class,
+                  section), then upload it. A sheet with any invalid row is rejected whole, so
+                  nothing is half-imported. New classes and sections are created automatically.
+                </p>
+              </div>
+              <a
+                href="/api/students/template/"
+                className={buttonVariants({ variant: 'outline' })}
+                download
+              >
+                <Download aria-hidden /> Download template
+              </a>
+            </div>
+            <UploadBox
+              label="Upload student list"
+              hint="Excel (.xlsx) or CSV, up to 2,000 rows"
+              icon={Upload}
+              upload={(file) => {
+                const form = new FormData()
+                form.append('file', file)
+                return apiFetch<UploadResponse>('/students/upload/', { method: 'POST', body: form })
+              }}
+              onSuccess={(r) => {
+                const extras = [
+                  r.classes_created ? `${r.classes_created} new class(es)` : '',
+                  r.sections_created ? `${r.sections_created} new section(s)` : '',
+                ].filter(Boolean)
+                setNotice(
+                  `Added ${r.rows_imported} students${extras.length ? ` and ${extras.join(', ')}` : ''}.`,
+                )
+                setPage(1)
+                for (const key of ['students', 'sections', 'class-levels', 'dashboard']) {
+                  void queryClient.invalidateQueries({ queryKey: [key] })
+                }
+              }}
+            />
+          </CardContent>
+        </Card>
+      )}
+      {notice && <SuccessAlert>{notice}</SuccessAlert>}
+      {canAdd && <ParentLoginsPanel />}
 
       {students.isError && (
         <Alert variant="destructive">

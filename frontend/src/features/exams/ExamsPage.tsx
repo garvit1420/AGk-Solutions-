@@ -107,7 +107,25 @@ export function ExamsPage() {
               {exams.data && rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
-                    {mine ? 'No papers are assigned to you for this term.' : 'No papers match these filters.'}
+                    {mine ? (
+                      <>
+                        No papers are assigned to you for this term.{' '}
+                        {user.role !== 'principal' && user.role !== 'admin' && (
+                          <Link to="/my-classes" className="font-medium text-foreground underline">
+                            Choose the classes you teach
+                          </Link>
+                        )}
+                      </>
+                    ) : (
+                      <>
+                        No papers match these filters.{' '}
+                        {(user.role === 'principal' || user.role === 'admin') && (
+                          <Link to="/setup" className="font-medium text-foreground underline">
+                            Create the exam papers
+                          </Link>
+                        )}
+                      </>
+                    )}
                   </TableCell>
                 </TableRow>
               )}
