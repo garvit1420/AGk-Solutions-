@@ -84,6 +84,7 @@ urlpatterns = [
     path("class/sheet/", class_api.ClassSheetView.as_view(), name="class-sheet"),
     path("class/compute/", class_api.ClassComputeView.as_view(), name="class-compute"),
     path("class/remark/<int:pk>/", class_api.ClassRemarkView.as_view(), name="class-remark"),
+    path("class/attendance/<int:pk>/", class_api.ClassAttendanceView.as_view(), name="class-attendance"),
     path("results/admit-cards/", reports_api.AdmitCardView.as_view(), name="admit-cards"),
     path("results/annual/", reports_api.AnnualListView.as_view(), name="annual-results"),
     path("results/annual/compute/", reports_api.AnnualComputeView.as_view(), name="annual-compute"),

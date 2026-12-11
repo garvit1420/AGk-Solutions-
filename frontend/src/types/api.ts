@@ -660,6 +660,9 @@ export interface ClassSheetStudent {
   roll_number: number
   name: string
   admission_number: string
+  attendance_percent: string | null
+  days_present: number | null
+  working_days: number | null
   cells: Record<string, ClassSheetCell>
   result: ClassSheetResult | null
 }

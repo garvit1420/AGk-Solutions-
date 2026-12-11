@@ -21,9 +21,9 @@ from apps.accounts.constants import Role
 from apps.api.permissions import CanManageClass
 from apps.audit.models import AuditLog
 from apps.core.tenancy import school_of
-from apps.exams.models import Exam, MarkEntry
+from apps.exams.models import DailyAttendance, Exam, MarkEntry
 from apps.fees.services import scheme_enrolments
-from apps.schools.models import Section
+from apps.schools.models import Enrolment, Section
 
 from . import services
 from .models import TermResult
@@ -85,6 +85,7 @@ class ClassSheetView(APIView):
         )
         enrolments = [e for e in scheme_enrolments(school, term) if e.section_id == section.id]
         enrolments.sort(key=lambda e: e.roll_number)
+        attendance_map = services.attendance_percent_by_enrolment(school, [e.id for e in enrolments])
 
         exam_of = {
             (e.subject_id, e.component_id): e.id
@@ -132,12 +133,16 @@ class ClassSheetView(APIView):
                     "absent": entered > 0 and absent == entered,
                 }
             result = results.get(enrolment.id)
+            att = attendance_map.get(enrolment.id)
             students.append(
                 {
                     "enrolment_id": enrolment.id,
                     "roll_number": enrolment.roll_number,
                     "name": enrolment.student.full_name,
                     "admission_number": enrolment.student.admission_number,
+                    "attendance_percent": str(att[2]) if att else None,
+                    "days_present": att[0] if att else None,
+                    "working_days": att[1] if att else None,
                     "cells": cells,
                     "result": (
                         {
@@ -236,3 +241,47 @@ class ClassRemarkView(APIView):
                 after={"remark": remark},
             )
         return Response({"id": result.pk, "remark": remark})
+
+
+class AttendanceSerializer(serializers.Serializer):
+    month = serializers.IntegerField(min_value=1, max_value=12)
+    year = serializers.IntegerField(min_value=2000, max_value=2100)
+    working_days = serializers.IntegerField(min_value=1, max_value=31)
+    days_present = serializers.IntegerField(min_value=0, max_value=31)
+
+    def validate(self, attrs):
+        if attrs["days_present"] > attrs["working_days"]:
+            raise serializers.ValidationError({"days_present": "Days present cannot exceed working days."})
+        return attrs
+
+
+class ClassAttendanceView(APIView):
+    """Record or update monthly daily attendance for one student."""
+
+    permission_classes = [CanManageClass]
+
+    def post(self, request, pk):
+        data = AttendanceSerializer(data=request.data)
+        data.is_valid(raise_exception=True)
+        school = school_of(request)
+        enrolment = get_object_or_404(Enrolment, pk=pk, school=school)
+        _section_for(request, enrolment.section_id)
+        DailyAttendance.objects.update_or_create(
+            school=school,
+            enrolment=enrolment,
+            month=data.validated_data["month"],
+            year=data.validated_data["year"],
+            defaults={
+                "working_days": data.validated_data["working_days"],
+                "days_present": data.validated_data["days_present"],
+            },
+        )
+        att = services.attendance_percent_by_enrolment(school, [enrolment.id]).get(enrolment.id)
+        return Response(
+            {
+                "enrolment_id": enrolment.id,
+                "days_present": att[0] if att else None,
+                "working_days": att[1] if att else None,
+                "attendance_percent": str(att[2]) if att else None,
+            }
+        )
