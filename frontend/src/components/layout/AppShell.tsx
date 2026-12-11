@@ -23,10 +23,12 @@ import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
 import { useCurrentUser } from '@/features/auth/currentUser'
 import { useLogout } from '@/features/auth/session'
+import { useQuery } from '@tanstack/react-query'
 import { useTerm } from '@/features/term/termContext'
 import { TermProvider } from '@/features/term/TermProvider'
+import { apiFetch } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import type { Role } from '@/types/api'
+import type { DashboardData, Role } from '@/types/api'
 
 const STAFF: Role[] = ['principal', 'admin', 'accountant', 'class_teacher', 'subject_teacher']
 
@@ -104,6 +106,13 @@ function Shell() {
   const navigate = useNavigate()
   const location = useLocation()
   const { termId, terms, setTermId, term } = useTerm()
+  const dashboard = useQuery({
+    queryKey: ['dashboard', termId],
+    queryFn: ({ signal }) => apiFetch<DashboardData>('/dashboard/', { signal, query: { term: termId } }),
+    enabled: !!termId,
+  })
+  const openBlockers = dashboard.data?.validation.open_blockers ?? 0
+  const openWarnings = dashboard.data?.validation.open_warnings ?? 0
   // The mobile menu remembers the page it was opened on, so navigating to
   // another page closes it without an extra effect.
   const [drawerPath, setDrawerPath] = useState<string | null>(null)
@@ -168,6 +177,21 @@ function Shell() {
                   >
                     <Icon className="size-4 shrink-0" aria-hidden />
                     <span className="flex-1 truncate">{label}</span>
+                    {to === '/validation' && (openBlockers > 0 || openWarnings > 0) && (
+                      <span
+                        className={cn(
+                          'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+                          openBlockers > 0 ? 'bg-red-600 text-white' : 'bg-amber-500 text-white',
+                        )}
+                        title={
+                          openBlockers > 0
+                            ? `${openBlockers} open blocker${openBlockers === 1 ? '' : 's'}`
+                            : `${openWarnings} open warning${openWarnings === 1 ? '' : 's'}`
+                        }
+                      >
+                        {openBlockers > 0 ? openBlockers : openWarnings}
+                      </span>
+                    )}
                     {step && (
                       <span className="flex size-5 items-center justify-center rounded-full border border-current/30 text-[10px] font-semibold opacity-70">
                         {step}

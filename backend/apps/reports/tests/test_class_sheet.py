@@ -241,3 +241,40 @@ class ClassSheetTests(APITestCase):
         self.remark(self.ct_a, result, "Hello")
         self.assertEqual(self.remark(self.ct_a, result, "").status_code, 200)
         self.assertEqual(TermResult.objects.get(pk=result.pk).class_teacher_remark, "")
+
+    def test_class_teacher_can_record_and_update_attendance(self):
+        enrolment = self.kids_a[0]
+        self.client.force_authenticate(self.ct_a)
+        r = self.client.post(
+            f"/api/class/attendance/{enrolment.pk}/",
+            {"month": 11, "year": 2026, "working_days": 24, "days_present": 22},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 200)
+        self.assertEqual(r.json()["days_present"], 22)
+        self.assertEqual(r.json()["working_days"], 24)
+        # Updating the same month overwrites rather than duplicating
+        r2 = self.client.post(
+            f"/api/class/attendance/{enrolment.pk}/",
+            {"month": 11, "year": 2026, "working_days": 24, "days_present": 23},
+            format="json",
+        )
+        self.assertEqual(r2.status_code, 200)
+        self.assertEqual(r2.json()["days_present"], 23)
+
+    def test_attendance_rejects_invalid_days_and_wrong_section(self):
+        enrolment = self.kids_a[0]
+        self.client.force_authenticate(self.ct_a)
+        r = self.client.post(
+            f"/api/class/attendance/{enrolment.pk}/",
+            {"month": 11, "year": 2026, "working_days": 20, "days_present": 25},
+            format="json",
+        )
+        self.assertEqual(r.status_code, 400)
+        self.client.force_authenticate(self.ct_b)
+        r_forbidden = self.client.post(
+            f"/api/class/attendance/{enrolment.pk}/",
+            {"month": 11, "year": 2026, "working_days": 20, "days_present": 18},
+            format="json",
+        )
+        self.assertEqual(r_forbidden.status_code, 403)

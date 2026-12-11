@@ -5,8 +5,9 @@ import { Link, useSearchParams } from 'react-router'
 
 import { ErrorAlert, PageHeader, Select, SuccessAlert, ToneBadge } from '@/components/common'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent } from '@/components/ui/card'
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useTerm } from '@/features/term/termContext'
@@ -164,6 +165,7 @@ export function MyClassPage() {
                     </TableHead>
                   ))}
                   <TableHead className="text-right">Total</TableHead>
+                  <TableHead>Attendance</TableHead>
                   <TableHead>Result</TableHead>
                   <TableHead>Remark</TableHead>
                   <TableHead className="pr-4 text-right">Report card</TableHead>
@@ -189,12 +191,35 @@ function StudentRow({ student, subjects }: { student: ClassSheetStudent; subject
   const queryClient = useQueryClient()
   const result = student.result
   const [remark, setRemark] = useState(result?.remark ?? '')
+  const [attOpen, setAttOpen] = useState(false)
+  const [attDays, setAttDays] = useState('')
+  const [attWorking, setAttWorking] = useState('24')
+  const [attMonth, setAttMonth] = useState(() => String(new Date().getMonth() + 1))
+  const [attYear, setAttYear] = useState(() => String(new Date().getFullYear()))
   const locked = !result || result.status === 'published'
   const dirty = !!result && remark.trim() !== result.remark
 
   const save = useMutation({
     mutationFn: () => apiFetch(`/class/remark/${result?.id}/`, { method: 'POST', body: { remark } }),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['class-sheet'] }),
+  })
+
+  const saveAtt = useMutation({
+    mutationFn: () =>
+      apiFetch(`/class/attendance/${student.enrolment_id}/`, {
+        method: 'POST',
+        body: {
+          month: Number(attMonth),
+          year: Number(attYear),
+          working_days: Number(attWorking),
+          days_present: Number(attDays),
+        },
+      }),
+    onSuccess: () => {
+      setAttOpen(false)
+      void queryClient.invalidateQueries({ queryKey: ['class-sheet'] })
+      void queryClient.invalidateQueries({ queryKey: ['dashboard'] })
+    },
   })
 
   return (
@@ -221,6 +246,119 @@ function StudentRow({ student, subjects }: { student: ClassSheetStudent; subject
           </>
         ) : (
           <span className="text-muted-foreground">—</span>
+        )}
+      </TableCell>
+      <TableCell className="whitespace-nowrap">
+        <button
+          type="button"
+          onClick={() => {
+            saveAtt.reset()
+            setAttOpen(true)
+          }}
+          className="text-left text-xs tabular-nums hover:underline"
+          title="Click to record or update monthly attendance"
+        >
+          {student.attendance_percent ? (
+            <span>
+              {student.attendance_percent}%{' '}
+              <span className="text-muted-foreground">
+                ({student.days_present}/{student.working_days})
+              </span>
+            </span>
+          ) : (
+            <span className="font-medium text-primary">+ Add</span>
+          )}
+        </button>
+
+        {attOpen && (
+          <div
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+            role="dialog"
+            aria-modal="true"
+            aria-label={`Attendance for ${student.name}`}
+            onClick={() => setAttOpen(false)}
+          >
+            <Card className="w-full max-w-sm shadow-lg" onClick={(e) => e.stopPropagation()}>
+              <CardHeader>
+                <CardTitle>Monthly attendance</CardTitle>
+                <CardDescription>
+                  {student.name} · {student.admission_number}
+                </CardDescription>
+              </CardHeader>
+              <CardContent>
+                <form
+                  className="grid gap-4"
+                  onSubmit={(e) => {
+                    e.preventDefault()
+                    saveAtt.mutate()
+                  }}
+                >
+                  <ErrorAlert error={saveAtt.error} fallback="Could not save attendance." />
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="grid gap-1.5">
+                      <Label htmlFor={`att-month-${student.enrolment_id}`}>Month (1–12)</Label>
+                      <Input
+                        id={`att-month-${student.enrolment_id}`}
+                        type="number"
+                        min={1}
+                        max={12}
+                        required
+                        value={attMonth}
+                        onChange={(e) => setAttMonth(e.target.value)}
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor={`att-year-${student.enrolment_id}`}>Year</Label>
+                      <Input
+                        id={`att-year-${student.enrolment_id}`}
+                        type="number"
+                        min={2000}
+                        max={2100}
+                        required
+                        value={attYear}
+                        onChange={(e) => setAttYear(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="grid grid-cols-2 gap-3">
+                    <div className="grid gap-1.5">
+                      <Label htmlFor={`att-days-${student.enrolment_id}`}>Days present</Label>
+                      <Input
+                        id={`att-days-${student.enrolment_id}`}
+                        type="number"
+                        min={0}
+                        max={31}
+                        required
+                        placeholder="e.g. 22"
+                        value={attDays}
+                        onChange={(e) => setAttDays(e.target.value)}
+                      />
+                    </div>
+                    <div className="grid gap-1.5">
+                      <Label htmlFor={`att-working-${student.enrolment_id}`}>Working days</Label>
+                      <Input
+                        id={`att-working-${student.enrolment_id}`}
+                        type="number"
+                        min={1}
+                        max={31}
+                        required
+                        value={attWorking}
+                        onChange={(e) => setAttWorking(e.target.value)}
+                      />
+                    </div>
+                  </div>
+                  <div className="flex justify-end gap-2 pt-1">
+                    <Button type="button" variant="outline" onClick={() => setAttOpen(false)}>
+                      Cancel
+                    </Button>
+                    <Button type="submit" disabled={saveAtt.isPending || attDays === '' || attWorking === ''}>
+                      {saveAtt.isPending ? 'Saving…' : 'Save attendance'}
+                    </Button>
+                  </div>
+                </form>
+              </CardContent>
+            </Card>
+          </div>
         )}
       </TableCell>
       <TableCell>
