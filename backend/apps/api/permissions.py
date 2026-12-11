@@ -65,9 +65,14 @@ class IsSchoolStaff(RolePermission):
 
 
 class IsParent(RolePermission):
-    """A parent's login. Blocked until the temporary password has been changed."""
+    """A family-portal login: a parent, or a student using their own login.
 
-    allowed_roles = (constants.Role.PARENT,)
+    Both reach only the students they are linked to through a GuardianLink (a
+    student is linked to themselves), so the portal code is the same for both.
+    Blocked until the temporary password has been changed.
+    """
+
+    allowed_roles = (constants.Role.PARENT, constants.Role.STUDENT)
 
     def has_permission(self, request, view):
         if not super().has_permission(request, view):

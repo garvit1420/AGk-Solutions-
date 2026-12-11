@@ -26,7 +26,9 @@ PASSWORD = "x-12345678ab"
 NEW_PASSWORD = "A-brand-new-pass-77"
 
 
-class ParentPortalTests(APITestCase):
+class ParentFixtures(APITestCase):
+    """A school with families, fees and parent-login helpers. No tests of its own."""
+
     @classmethod
     def setUpTestData(cls):
         cls.school = s = School.objects.create(name="Alpha", code="alpha")
@@ -91,6 +93,8 @@ class ParentPortalTests(APITestCase):
     def eligibility(self, enrolment):
         return ExamEligibility.objects.get(enrolment=enrolment, term=self.term)
 
+
+class ParentPortalTests(ParentFixtures):
     # --- creating parent logins -----------------------------------------------
 
     def test_logins_are_created_once_per_guardian_phone_and_siblings_share_one(self):

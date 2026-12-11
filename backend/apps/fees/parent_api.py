@@ -21,7 +21,7 @@ from apps.reports.models import AnnualResult, TermResult
 from apps.schools.models import AcademicYear, Enrolment, GuardianLink
 
 from . import services
-from .gateway import get_gateway
+from .gateway import GatewayError, get_gateway
 from .models import ExamEligibility, FeeDemand, Payment, PaymentReceipt
 
 ZERO = Decimal("0")
@@ -237,6 +237,18 @@ class PayView(APIView):
                 )
 
             gateway = get_gateway()
+            if gateway.needs_checkout:
+                # Real provider: only an order is created here. Nothing is
+                # recorded until VerifyPaymentView sees a validly signed payment.
+                try:
+                    checkout = gateway.create_order(
+                        amount=amount,
+                        receipt=f"enr{enrolment.pk}",
+                        notes={"enrolment": str(enrolment.pk), "user": str(request.user.pk)},
+                    )
+                except GatewayError as exc:
+                    return Response({"detail": str(exc)}, status=502)
+                return Response({"checkout": checkout})
             charge = gateway.charge(
                 amount=amount,
                 payer=request.user,
@@ -262,4 +274,77 @@ class PayView(APIView):
         receipt = PaymentReceipt.objects.select_related(
             "enrolment__student", "enrolment__section__class_level", "paid_by"
         ).get(pk=receipt.pk)
+        return Response(services.receipt_row(receipt), status=201)
+
+
+class VerifySerializer(serializers.Serializer):
+    order_id = serializers.CharField(max_length=60)
+    payment_id = serializers.CharField(max_length=60)
+    signature = serializers.CharField(max_length=200)
+
+
+class VerifyPaymentView(APIView):
+    """Records a payment the browser says Razorpay completed.
+
+    The browser is not trusted. The signature proves Razorpay issued this
+    payment id for this order; the amount and the student come from Razorpay's
+    own copy of the order, which this server created, never from the request.
+    """
+
+    permission_classes = [IsParent]
+    throttle_scope = "payments"
+
+    def post(self, request):
+        school = school_of(request)
+        serializer = VerifySerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+
+        gateway = get_gateway()
+        if not gateway.needs_checkout:
+            return Response({"detail": "Online checkout is not enabled."}, status=400)
+
+        try:
+            order = gateway.verify(
+                order_id=data["order_id"], payment_id=data["payment_id"], signature=data["signature"]
+            )
+        except GatewayError as exc:
+            return Response({"detail": str(exc)}, status=502)
+        if order is None:
+            return Response({"detail": "The payment could not be verified. Nothing was recorded."}, status=400)
+
+        notes = order.get("notes") or {}
+        paid_paise = int(order.get("amount_paid") or 0)
+        if order.get("status") != "paid" or paid_paise <= 0 or notes.get("user") != str(request.user.pk):
+            return Response({"detail": "This payment has not been completed."}, status=400)
+
+        enrolment = get_object_or_404(
+            Enrolment.objects.select_related("student", "section__class_level"),
+            pk=notes.get("enrolment"),
+            school=school,
+            student__guardian_links__user=request.user,
+        )
+        amount = (Decimal(paid_paise) / 100).quantize(PENNY)
+
+        with transaction.atomic():
+            # The same payment id arriving twice (double click, retry) must not
+            # be recorded twice.
+            existing = PaymentReceipt.objects.filter(school=school, reference=data["payment_id"]).first()
+            if existing is None:
+                existing, _ = services.apply_payment(
+                    school,
+                    enrolment,
+                    amount,
+                    mode=Payment.Mode.ONLINE,
+                    reference=data["payment_id"],
+                    user=request.user,
+                    is_demo=False,
+                )
+                services.refresh_eligibility(school, enrolment)
+        if existing is None:
+            return Response({"detail": "Nothing was outstanding, so no receipt was issued."}, status=409)
+
+        receipt = PaymentReceipt.objects.select_related(
+            "enrolment__student", "enrolment__section__class_level", "paid_by"
+        ).get(pk=existing.pk)
         return Response(services.receipt_row(receipt), status=201)

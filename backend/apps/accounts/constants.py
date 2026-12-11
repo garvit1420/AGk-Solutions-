@@ -10,6 +10,7 @@ class Role(models.TextChoices):
     CLASS_TEACHER = "class_teacher", "Class Teacher"
     SUBJECT_TEACHER = "subject_teacher", "Subject Teacher"
     PARENT = "parent", "Parent"
+    STUDENT = "student", "Student"
 
 
 #: Roles permitted to change school-wide configuration.

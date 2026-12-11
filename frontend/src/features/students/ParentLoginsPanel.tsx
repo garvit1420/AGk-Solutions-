@@ -17,8 +17,7 @@ function csvCell(value: string): string {
   return `"${safe.replace(/"/g, '""')}"`
 }
 
-function downloadCsv(logins: ParentLogin[]) {
-  const header = ['Username', 'Temporary password', 'Guardian', 'Phone', 'Children']
+function downloadCsv(logins: ParentLogin[], fileName: string, header: string[]) {
   const rows = logins.map((l) =>
     [l.username, l.password ?? '(existing login, password unchanged)', l.guardian, l.phone, l.children.join(', ')]
       .map(csvCell)
@@ -30,25 +29,72 @@ function downloadCsv(logins: ParentLogin[]) {
   const url = URL.createObjectURL(blob)
   const link = document.createElement('a')
   link.href = url
-  link.download = 'parent-logins.csv'
+  link.download = fileName
   link.click()
   URL.revokeObjectURL(url)
 }
 
-/** Principal/admin tool: give each guardian a portal login from the phone number on file. */
+interface PanelConfig {
+  title: string
+  summaryUrl: string
+  createUrl: string
+  queryKey: string
+  button: string
+  unit: string
+  fileName: string
+  csvHeader: string[]
+  columns: [string, string]
+  help: string
+}
+
+const PARENT_CONFIG: PanelConfig = {
+  title: 'Parent portal logins',
+  summaryUrl: '/parents/summary/',
+  createUrl: '/parents/create-logins/',
+  queryKey: 'parent-login-summary',
+  button: 'Create parent logins',
+  unit: 'families',
+  fileName: 'parent-logins.csv',
+  csvHeader: ['Username', 'Temporary password', 'Guardian', 'Phone', 'Children'],
+  columns: ['Guardian', 'Children'],
+  help: 'Parents sign in with the username below and a temporary password, then pay fees online. Siblings with the same guardian phone share one login.',
+}
+
+const STUDENT_CONFIG: PanelConfig = {
+  title: 'Student portal logins',
+  summaryUrl: '/students-login/summary/',
+  createUrl: '/students-login/create/',
+  queryKey: 'student-login-summary',
+  button: 'Create student logins',
+  unit: 'students',
+  fileName: 'student-logins.csv',
+  csvHeader: ['Username', 'Temporary password', 'Student', 'Roll no.', 'Name'],
+  columns: ['Student', 'Roll no.'],
+  help: 'Each student signs in with their own name as the username and their roll number as the password. They must choose a new password at first sign-in, then see their fees and report cards and can pay online.',
+}
+
 export function ParentLoginsPanel() {
+  return <LoginsPanel config={PARENT_CONFIG} />
+}
+
+export function StudentLoginsPanel() {
+  return <LoginsPanel config={STUDENT_CONFIG} />
+}
+
+/** Principal/admin tool: give each family or student a portal login. */
+function LoginsPanel({ config }: { config: PanelConfig }) {
   const queryClient = useQueryClient()
   const [result, setResult] = useState<ParentLoginResult | null>(null)
 
   const summary = useQuery({
-    queryKey: ['parent-login-summary'],
-    queryFn: ({ signal }) => apiFetch<ParentLoginSummary>('/parents/summary/', { signal }),
+    queryKey: [config.queryKey],
+    queryFn: ({ signal }) => apiFetch<ParentLoginSummary>(config.summaryUrl, { signal }),
   })
   const create = useMutation({
-    mutationFn: () => apiFetch<ParentLoginResult>('/parents/create-logins/', { method: 'POST' }),
+    mutationFn: () => apiFetch<ParentLoginResult>(config.createUrl, { method: 'POST' }),
     onSuccess: (r) => {
       setResult(r)
-      queryClient.setQueryData(['parent-login-summary'], r)
+      queryClient.setQueryData([config.queryKey], r)
     },
   })
 
@@ -62,21 +108,18 @@ export function ParentLoginsPanel() {
           <div>
             <h2 className="flex items-center gap-2 text-sm font-medium">
               <KeyRound className="size-4 text-muted-foreground" aria-hidden />
-              Parent portal logins
+              {config.title}
             </h2>
             <p className="text-xs text-muted-foreground">
               {s
-                ? `${s.linked.toLocaleString('en-IN')} of ${s.students.toLocaleString('en-IN')} students have a parent login. ` +
+                ? `${s.linked.toLocaleString('en-IN')} of ${s.students.toLocaleString('en-IN')} students have a login. ` +
                   (s.waiting_for_login
                     ? `${s.waiting_for_login.toLocaleString('en-IN')} are waiting for one. `
                     : 'Nobody is waiting. ') +
                   (s.no_phone ? `${s.no_phone.toLocaleString('en-IN')} have no guardian phone number, so cannot get one.` : '')
                 : 'Loading…'}
             </p>
-            <p className="mt-0.5 text-xs text-muted-foreground">
-              Parents sign in with the username below and a temporary password, then pay fees online.
-              Siblings with the same guardian phone share one login.
-            </p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{config.help}</p>
           </div>
           <Button
             variant="outline"
@@ -84,8 +127,8 @@ export function ParentLoginsPanel() {
             onClick={() => create.mutate()}
           >
             {create.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <KeyRound aria-hidden />}
-            Create parent logins
-            {s && s.waiting_for_login > 0 ? ` (${Math.min(s.waiting_for_login, s.per_run)} families)` : ''}
+            {config.button}
+            {s && s.waiting_for_login > 0 ? ` (${Math.min(s.waiting_for_login, s.per_run)} ${config.unit})` : ''}
           </Button>
         </div>
 
@@ -101,13 +144,13 @@ export function ParentLoginsPanel() {
               <TriangleAlert aria-hidden />
               <AlertDescription>
                 <strong>Save these passwords now.</strong> They are shown only this once and cannot be
-                looked up later. Download the sheet and hand each family their own row.
+                looked up later. Download the sheet and hand each person their own row.
                 {result && result.waiting_for_login > 0 &&
                   ` ${result.waiting_for_login} families are still waiting: click the button again for the next batch.`}
               </AlertDescription>
             </Alert>
             <div>
-              <Button onClick={() => downloadCsv(result?.logins ?? [])}>
+              <Button onClick={() => downloadCsv(result?.logins ?? [], config.fileName, config.csvHeader)}>
                 <Download aria-hidden /> Download logins (CSV)
               </Button>
             </div>
@@ -117,8 +160,8 @@ export function ParentLoginsPanel() {
                   <TableRow>
                     <TableHead>Username</TableHead>
                     <TableHead>Temporary password</TableHead>
-                    <TableHead className="hidden md:table-cell">Guardian</TableHead>
-                    <TableHead>Children</TableHead>
+                    <TableHead className="hidden md:table-cell">{config.columns[0]}</TableHead>
+                    <TableHead>{config.columns[1]}</TableHead>
                   </TableRow>
                 </TableHeader>
                 <TableBody>
@@ -127,7 +170,7 @@ export function ParentLoginsPanel() {
                       <TableCell className="font-mono text-xs">{l.username}</TableCell>
                       <TableCell className="font-mono text-xs">{l.password}</TableCell>
                       <TableCell className="hidden md:table-cell">{l.guardian || '—'}</TableCell>
-                      <TableCell>{l.children.join(', ')}</TableCell>
+                      <TableCell>{config === STUDENT_CONFIG ? l.phone : l.children.join(', ')}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

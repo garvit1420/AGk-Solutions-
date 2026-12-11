@@ -54,7 +54,7 @@ export function LoginPage() {
         <Logo inverted />
         <div className="relative mt-auto max-w-md">
           <h2 className="text-3xl leading-tight font-semibold text-white">
-            Every result checked before it reaches a parent.
+            Every result checked before it reaches a student or parent.
           </h2>
           <p className="mt-4 text-sidebar-foreground/80">
             Marks are cross-verified against exam attendance, fee eligibility and the attendance

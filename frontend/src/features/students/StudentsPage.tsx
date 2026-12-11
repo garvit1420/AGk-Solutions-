@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { SuccessAlert } from '@/components/common'
 import { UploadBox } from '@/components/UploadBox'
-import { ParentLoginsPanel } from './ParentLoginsPanel'
+import { ParentLoginsPanel, StudentLoginsPanel } from './ParentLoginsPanel'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -167,6 +167,7 @@ export function StudentsPage() {
       )}
       {notice && <SuccessAlert>{notice}</SuccessAlert>}
       {canAdd && <ParentLoginsPanel />}
+      {canAdd && <StudentLoginsPanel />}
 
       {students.isError && (
         <Alert variant="destructive">

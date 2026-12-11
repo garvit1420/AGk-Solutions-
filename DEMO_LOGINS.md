@@ -49,4 +49,28 @@ Open **Exams & marks** to enter marks for the sections listed. **My classes** sh
 
 There are no parent logins in the demo until you create them, and their passwords are random and shown only once. To get one: sign in as `sunrise.principal` (or `sunrise.admin`), open **Students**, press **Create parent logins**, and use the username and temporary password it shows (download the CSV). The parent sets a new password on first sign-in.
 
-Students have no login of their own. They use their parent's.
+## Students
+
+`seed_demo` creates six student logins. The username is the student's name and the password is their roll number.
+
+**Report cards ready (fees fully paid):**
+
+| Username | Password (roll no.) | Student | What you see |
+|---|---|---|---|
+| `sunrise.anika-jangid` | `1` | Anika Jangid, Class 3-B | Fees ₹0 due. Term 1 and Term 2 report cards ready to **View** and **Download PDF**. Annual result "Not generated yet". |
+
+**Fees unpaid (nothing paid, so you can pay them from the portal):**
+
+| Username | Password (roll no.) | Student | Fees due |
+|---|---|---|---|
+| `sunrise.mahi-vyas` | `13` | Mahi Vyas, Class 1-A | ₹19,200 |
+| `sunrise.pooja-sankhla` | `16` | Pooja Sankhla, Class 2-A | ₹20,400 |
+| `sunrise.shaurya-agarwal` | `29` | Shaurya Agarwal, Class 3-A | ₹21,600 |
+| `sunrise.veer-rathore` | `29` | Veer Rathore, Class 4-A | ₹22,800 |
+| `sunrise.aadhya-mathur` | `1` | Aadhya Mathur, Class 5-A | ₹24,000 |
+
+Because their fees are unpaid, these five show their report cards as "Withheld" or "Not generated yet" until the fees are paid and the principal publishes the results. The Class 4 and 5 students are also blocked from the exam until then.
+
+These demo logins skip the forced password change so you can try them straight away. A student sees only their own fees, receipts, exam eligibility and published report cards, and can pay their own fees (demo payments, no real money).
+
+To give every other student a login, sign in as `sunrise.principal` (or `sunrise.admin`), open **Students**, press **Create student logins** (up to 100 per click) and download the CSV. Logins made this way **do** force a new password at first sign-in. If two students share a name, the second gets their admission number added, e.g. `sunrise.aarav-sharma-1002`.

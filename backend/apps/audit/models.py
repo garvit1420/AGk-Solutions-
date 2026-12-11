@@ -24,6 +24,7 @@ class AuditLog(TenantModel):
         LOGIN_FAILED = "login_failed", "Failed Login Attempt"
         STUDENTS_IMPORTED = "students_imported", "Students Imported"
         PARENT_LOGINS_CREATED = "parent_logins_created", "Parent Logins Created"
+        STUDENT_LOGINS_CREATED = "student_logins_created", "Student Logins Created"
         PASSWORD_CHANGED = "password_changed", "Password Changed"
         CLASS_CLAIMED = "class_claimed", "Teacher Chose a Class"
         CLASS_RELEASED = "class_released", "Teacher Class Released"

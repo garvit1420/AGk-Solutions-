@@ -96,7 +96,7 @@ The system ensures that **results cannot be published until all blocking discrep
   - Parents see only their own children: fee breakdown, what is due, exam eligibility, and payment receipts. They can pay all or part of the outstanding fees; payment clears the student's fee block immediately.
   - Parents also see their child's **published** term and annual results and can open and print the full marksheet. Drafts are never shown, and a result withheld for unpaid fees is listed as "on hold" with the reason, without any marks.
   - Principal, Admin and Accountant get a **live fee-payment feed** on the Dashboard and the Fees page ("Aarav (7-A) paid ₹5,000, fees fully paid"), refreshed every 15 seconds.
-  - **Payments are simulated.** The built-in gateway approves every payment and moves no real money; such receipts are flagged *Demo* and the portal says so. A real provider (Razorpay, PayU, ...) needs the school's merchant keys and plugs in at `backend/apps/fees/gateway.py`, set via the `PAYMENT_GATEWAY` environment variable.
+  - **Payments are simulated.** The built-in gateway approves every payment and moves no real money; such receipts are flagged *Demo* and the portal says so. **Razorpay is built in**: set `PAYMENT_GATEWAY=razorpay`, `RAZORPAY_KEY_ID` and `RAZORPAY_KEY_SECRET` in `backend/.env`. The server creates the order, the parent pays in Razorpay's popup, and the payment is recorded only after the server verifies Razorpay's signature and re-reads the order. Other providers plug in at `backend/apps/fees/gateway.py`.
 
 ### School Setup & Teacher Self-Service
 

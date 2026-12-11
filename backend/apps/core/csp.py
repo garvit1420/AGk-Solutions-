@@ -11,11 +11,12 @@ Imported by the settings module, so this file must not import Django.
 CONTENT_SECURITY_POLICY = "; ".join(
     [
         "default-src 'self'",
-        "script-src 'self'",
+        "script-src 'self' https://checkout.razorpay.com",
         "style-src 'self' 'unsafe-inline'",
-        "img-src 'self' data:",
+        "img-src 'self' data: https://*.razorpay.com",
         "font-src 'self'",
-        "connect-src 'self'",
+        "connect-src 'self' https://*.razorpay.com",
+        "frame-src https://api.razorpay.com https://checkout.razorpay.com",
         "object-src 'none'",
         "base-uri 'self'",
         "form-action 'self'",

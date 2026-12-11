@@ -22,6 +22,7 @@ from decimal import Decimal
 
 from django.conf import settings
 from django.contrib.auth.hashers import make_password
+from django.utils import timezone
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
 
@@ -39,7 +40,10 @@ from apps.accounts.models import User
 from apps.exams.models import DailyAttendance, Exam, ExamAttendance, MarkEntry
 from apps.fees.models import ExamEligibility, FeeDemand, Payment
 from apps.fees.services import compute_eligibility
-from apps.schools.models import AcademicYear, ClassLevel, Enrolment, School, Section, Student
+from apps.reports.models import TermResult
+from apps.reports.services import compute_results
+from apps.schools.guardians import _free_username
+from apps.schools.models import AcademicYear, ClassLevel, Enrolment, GuardianLink, School, Section, Student
 
 CODE = "sunrise"
 PASSWORD = "Sunrise@2026"
@@ -291,7 +295,75 @@ class Command(BaseCommand):
         self.write_exam_data()
         self.build_term2(subjects)
         self.write_daily_attendance()
+        self.build_student_logins()
         self.write_manifest()
+
+    def build_student_logins(self, count=5):
+        """Gives one unpaid student from each of the first classes their own login.
+
+        Same rule as the real \"Create student logins\" button: the username is the
+        student's name and the password their roll number. These are left usable
+        straight away (no forced password change) so the demo can be tried at once.
+        """
+        picked, seen = [], set()
+        # Students who have paid nothing, so the demo can pay their fees (and see
+        # a held report card come free). Fall back to anyone if a class has none.
+        unpaid_first = sorted(self.enrolments, key=lambda e: self.fee_profile.get(e.id) != "unpaid")
+        for e in unpaid_first:
+            if e.section.class_level_id in seen:
+                continue
+            seen.add(e.section.class_level_id)
+            picked.append(e)
+            if len(picked) == count:
+                break
+        # A sixth student who has paid everything and has published Term 1 and
+        # Term 2 results, so the report-card View / Download buttons can be tried.
+        card = self._student_with_published_report_card(seen_class=3)
+        if card is not None:
+            picked.append(card)
+        self.demo_students = []
+        for e in picked:
+            name = _free_username(self.school, e.student)
+            user = User.objects.create_staff_user(
+                school=self.school, role=Role.STUDENT, short_username=name,
+                password=str(e.roll_number), first_name=e.student.first_name, last_name=e.student.last_name,
+                must_change_password=False,
+            )
+            GuardianLink.objects.create(school=self.school, user=user, student=e.student)
+            self.demo_students.append((user.username, e.roll_number, e.student.full_name, str(e.section)))
+
+    def _student_with_published_report_card(self, seen_class):
+        """Computes both terms for one section and publishes one paid student's results.
+
+        Only that student's results are published; the rest of the school stays
+        in draft, so the principal still has results to review and publish.
+        """
+        paid = [e for e in self.enrolments
+                if e.section.class_level.number == seen_class and self.fee_profile.get(e.id) == "paid"]
+        if not paid:
+            return None
+        terms = (self.term, self.term2)
+        # Term 1 carries the planted errors, so a whole section can be incomplete
+        # (e.g. one exam never uploaded). Look in every section of the class.
+        for term in terms:
+            for section in {e.section for e in paid}:
+                compute_results(self.school, term, section=section)
+        ready = {}
+        for term in terms:
+            ready[term.id] = {r.enrolment_id: r for r in TermResult.objects.filter(
+                school=self.school, term=term, enrolment__in=[e.id for e in paid],
+                status=TermResult.Status.DRAFT,
+            ).exclude(outcome=TermResult.Outcome.INCOMPLETE)}
+        for e in paid:
+            if all(e.id in ready[t.id] for t in terms):
+                for t in terms:
+                    result = ready[t.id][e.id]
+                    result.status = TermResult.Status.PUBLISHED
+                    result.published_by = self.principal
+                    result.published_at = timezone.now()
+                    result.save(update_fields=["status", "published_by", "published_at"])
+                return e
+        return None
 
     def user(self, short, role, first, last, by_name=False):
         """Creates a login. Teachers get their own name as the username (``sunrise.rameshbhati``),
@@ -693,3 +765,6 @@ class Command(BaseCommand):
             (self.sample_math_teacher, "Mathematics teacher"),
         ]:
             self.stdout.write(f"  {username:24} {role}")
+        self.stdout.write("\nStudent logins (username = name, password = roll number):")
+        for username, roll, name, section in self.demo_students:
+            self.stdout.write(f"  {username:24} password {roll:<3} {name}, {section}")

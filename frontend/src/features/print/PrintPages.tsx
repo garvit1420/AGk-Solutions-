@@ -1,3 +1,4 @@
+import { useEffect } from 'react'
 import type { ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, Printer } from 'lucide-react'
@@ -14,6 +15,15 @@ import type { AdmitCards, AnnualReportCard, PtmSheet, ReportCard } from '@/types
 /** A printable A4 page. The toolbar is hidden when printing. */
 function PrintFrame({ title, children }: { title: string; children: ReactNode }) {
   const navigate = useNavigate()
+  const [params] = useSearchParams()
+  const download = params.get('download') === '1'
+  // "Download PDF" opens this page with ?download=1: the browser's print
+  // dialog appears once the card is on screen, where "Save as PDF" is offered.
+  useEffect(() => {
+    if (!download) return
+    const timer = window.setTimeout(() => window.print(), 400)
+    return () => window.clearTimeout(timer)
+  }, [download])
   return (
     <div className="min-h-svh bg-muted/40 print:bg-white">
       <div className="sticky top-0 z-10 flex items-center gap-2 border-b bg-background px-4 py-2 print:hidden">
@@ -22,7 +32,7 @@ function PrintFrame({ title, children }: { title: string; children: ReactNode })
         </Button>
         <span className="text-sm font-medium">{title}</span>
         <Button size="sm" className="ml-auto" onClick={() => window.print()}>
-          <Printer aria-hidden /> Print / Save as PDF
+          <Printer aria-hidden /> Print / Download PDF
         </Button>
       </div>
       <div className="mx-auto max-w-[210mm] p-4 print:max-w-none print:p-0">{children}</div>
@@ -45,7 +55,8 @@ const cell = 'border border-neutral-400 px-2 py-1'
 export function ReportCardPage() {
   const { resultId } = useParams()
   // A parent is served by the endpoint that only returns their own child's published card.
-  const isParent = useCurrentUser().role === 'parent'
+  const role = useCurrentUser().role
+  const isParent = role === 'parent' || role === 'student'
   const card = useQuery({
     queryKey: ['report-card', resultId],
     queryFn: ({ signal }) =>
@@ -331,7 +342,8 @@ const PROMOTION_STYLE: Record<string, string> = {
 
 export function AnnualReportCardPage() {
   const { resultId } = useParams()
-  const isParent = useCurrentUser().role === 'parent'
+  const role = useCurrentUser().role
+  const isParent = role === 'parent' || role === 'student'
   const card = useQuery({
     queryKey: ['annual-card', resultId],
     queryFn: ({ signal }) =>

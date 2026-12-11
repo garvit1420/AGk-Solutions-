@@ -56,10 +56,13 @@ urlpatterns = [
     # Parent portal
     path("parent/children/", parent_api.ChildrenView.as_view(), name="parent-children"),
     path("parent/pay/", parent_api.PayView.as_view(), name="parent-pay"),
+    path("parent/pay/verify/", parent_api.VerifyPaymentView.as_view(), name="parent-pay-verify"),
     path("parent/report-card/term/<int:pk>/", reports_parent_api.ParentTermReportCardView.as_view(), name="parent-term-card"),
     path("parent/report-card/annual/<int:pk>/", reports_parent_api.ParentAnnualReportCardView.as_view(), name="parent-annual-card"),
     path("parents/summary/", schools_api.ParentLoginSummaryView.as_view(), name="parent-login-summary"),
     path("parents/create-logins/", schools_api.ParentLoginCreateView.as_view(), name="parent-login-create"),
+    path("students-login/summary/", schools_api.StudentLoginSummaryView.as_view(), name="student-login-summary"),
+    path("students-login/create/", schools_api.StudentLoginCreateView.as_view(), name="student-login-create"),
     # Exams and marks
     path("exams/", exams_api.ExamListView.as_view(), name="exams"),
     path("exams/pending-teachers/", exams_api.ExamPendingTeachersView.as_view(), name="pending-teachers"),

@@ -35,12 +35,12 @@ const router = createBrowserRouter([
           {
             element: <ParentShell />,
             children: [
-              {
-                path: 'parent',
+              ...['parent', 'parent/report-cards', 'parent/fees', 'parent/receipts'].map((path) => ({
+                path,
                 lazy: async () => ({
                   Component: (await import('@/features/parent/ParentHomePage')).ParentHomePage,
                 }),
-              },
+              })),
             ],
           },
         ],

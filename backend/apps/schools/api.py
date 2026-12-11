@@ -220,6 +220,36 @@ class ParentLoginSummaryView(APIView):
         return Response(guardians.summary(school_of(request)))
 
 
+class StudentLoginSummaryView(APIView):
+    """How many students already have their own login, and how many are waiting."""
+
+    permission_classes = [CanConfigureSchool]
+
+    def get(self, request):
+        return Response(guardians.student_summary(school_of(request)))
+
+
+class StudentLoginCreateView(APIView):
+    """Creates a login for every student who has none. Passwords are shown once."""
+
+    permission_classes = [CanConfigureSchool]
+    throttle_scope = "uploads"
+
+    def post(self, request):
+        school = school_of(request)
+        logins = guardians.create_student_logins(school)
+        if logins:
+            AuditLog.objects.create(
+                school=school,
+                actor=request.user,
+                action=AuditLog.Action.STUDENT_LOGINS_CREATED,
+                summary=f"Created {len(logins)} student logins",
+                target_model="accounts.User",
+                after={"logins": len(logins)},
+            )
+        return Response({"created": len(logins), "logins": logins, **guardians.student_summary(school)})
+
+
 class ParentLoginCreateView(APIView):
     """Creates parent logins for students that have a guardian phone but no login.
 

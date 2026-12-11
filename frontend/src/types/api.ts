@@ -7,6 +7,7 @@ export type Role =
   | 'class_teacher'
   | 'subject_teacher'
   | 'parent'
+  | 'student'
 
 export interface SchoolSummary {
   id: number

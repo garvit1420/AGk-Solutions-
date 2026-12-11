@@ -225,6 +225,9 @@ REST_FRAMEWORK = {
 # apps/fees/gateway.py for how a real provider plugs in.
 
 PAYMENT_GATEWAY = env("PAYMENT_GATEWAY", default="simulated")
+# Only read when PAYMENT_GATEWAY=razorpay. Keep the secret in .env, never in git.
+RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID", default="")
+RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET", default="")
 
 
 # --- Uploads --------------------------------------------------------------
