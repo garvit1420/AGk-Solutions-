@@ -188,7 +188,11 @@ function Shell() {
           </div>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="truncate text-sm font-medium text-white">{displayName}</div>
-            <div className="truncate text-xs text-sidebar-foreground/70">{user.role_label}</div>
+            <div className="truncate text-xs text-sidebar-foreground/70">
+              {user.role_label}
+              {user.class_sections.length > 0 &&
+                ` · ${user.class_sections.map((s) => s.label.replace('Class ', '')).join(', ')}`}
+            </div>
           </div>
           <Link
             to="/change-password"

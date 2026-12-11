@@ -15,6 +15,7 @@ from apps.core.tenancy import school_of
 from apps.ingestion.sheets import SheetError
 from apps.ingestion.validators import validate_spreadsheet
 from apps.schools.models import Enrolment
+from apps.schools.visibility import own_class_only
 
 from . import services
 from .models import Exam, ExamAttendance, MarkEntry
@@ -82,7 +83,15 @@ class ExamListView(APIView):
         }
         if request.query_params.get("mine") == "1":
             mine = {k for k, teacher in assignments.items() if teacher.id == request.user.id}
-            exams = [e for e in exams if (e.section_id, e.subject_id) in mine]
+            is_class_teacher = request.user.role == Role.CLASS_TEACHER
+            # A class teacher's own papers are the subjects they teach plus every paper of
+            # the section they are in charge of.
+            exams = [
+                e
+                for e in exams
+                if (e.section_id, e.subject_id) in mine
+                or (is_class_teacher and e.section.class_teacher_id == request.user.id)
+            ]
 
         enrolled = dict(
             Enrolment.objects.filter(
@@ -260,6 +269,9 @@ class ExamPendingTeachersView(APIView):
                 "subject", "component", "section__class_level"
             )
         )
+        own = own_class_only(school, request.user)
+        if own is not None:
+            exams = [e for e in exams if e.section_id in own]
         counts = exam_counts([e.id for e in exams])
         teachers = {
             (a.section_id, a.subject_id): a.teacher

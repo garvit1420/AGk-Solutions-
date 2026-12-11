@@ -3,6 +3,7 @@ from rest_framework import serializers
 from apps.api.serializers import TenantScopedSerializer
 
 from .models import AcademicYear, ClassLevel, Enrolment, Section, Student
+from .visibility import is_teacher
 
 
 class AcademicYearSerializer(TenantScopedSerializer):
@@ -45,6 +46,9 @@ class SectionSerializer(TenantScopedSerializer):
 
 class StudentSerializer(TenantScopedSerializer):
     full_name = serializers.CharField(read_only=True)
+    # This year's class and roll number. Filled in by the student list only.
+    roll_number = serializers.IntegerField(read_only=True)
+    section = serializers.IntegerField(read_only=True)
 
     class Meta:
         model = Student
@@ -60,7 +64,18 @@ class StudentSerializer(TenantScopedSerializer):
             "guardian_phone",
             "guardian_email",
             "is_active",
+            "roll_number",
+            "section",
         ]
+
+    def to_representation(self, instance):
+        data = super().to_representation(instance)
+        request = self.context.get("request")
+        if request is not None and is_teacher(request.user):
+            # Teachers see who the guardian is, never how to reach them from this list.
+            data.pop("guardian_phone", None)
+            data.pop("guardian_email", None)
+        return data
 
 
 class EnrolmentSerializer(TenantScopedSerializer):

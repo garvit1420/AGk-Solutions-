@@ -60,6 +60,10 @@ export function ValidationPage() {
     queryFn: ({ signal }) =>
       apiFetch<{ results: PendingTeacher[] }>('/exams/pending-teachers/', { signal, query: { term: termId } }),
   })
+  // Periodic tests are left out for now: only the exams that count towards the result are chased.
+  const pendingTeachers = (pending.data?.results ?? [])
+    .map((t) => ({ ...t, exams: t.exams.filter((e) => !/periodic/i.test(e.label)) }))
+    .filter((t) => t.exams.length > 0)
   const findings = useQuery({
     queryKey: ['discrepancies', termId, filters, page],
     queryFn: ({ signal }) =>
@@ -177,10 +181,10 @@ export function ValidationPage() {
             </CardTitle>
           </CardHeader>
           <CardContent className="grid gap-3">
-            {pending.data?.results.length === 0 && (
+            {pending.data && pendingTeachers.length === 0 && (
               <p className="text-sm text-muted-foreground">Every paper is fully uploaded.</p>
             )}
-            {pending.data?.results.map((t) => (
+            {pendingTeachers.map((t) => (
               <div key={t.teacher_id ?? 0} className="rounded-lg border p-3">
                 <div className="flex justify-between gap-2 text-sm">
                   <span className="font-medium">{t.teacher}</span>
@@ -373,10 +377,14 @@ function FilterSelect({
 
 function SectionFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const sections = useSections()
+  const user = useCurrentUser()
+  // A class teacher's screen is their own class; the server enforces it too.
+  const own = new Set(user.class_sections.map((c) => c.id))
+  const options = (sections.data?.results ?? []).filter((s) => user.role !== 'class_teacher' || own.has(s.id))
   return (
     <FilterSelect label="Section" value={value} onChange={onChange}>
-      <option value="">All sections</option>
-      {sections.data?.results.map((s) => (
+      {user.role !== 'class_teacher' && <option value="">All sections</option>}
+      {options.map((s) => (
         <option key={s.id} value={s.id}>
           {s.class_name} - {s.name}
         </option>

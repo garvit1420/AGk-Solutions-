@@ -21,11 +21,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/com
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCurrentUser } from '@/features/auth/currentUser'
 import { PaymentFeed } from '@/features/fees/PaymentFeed'
+import { useStudentClasses } from '@/features/school/queries'
 import { useTerm } from '@/features/term/termContext'
 import { apiFetch } from '@/lib/api'
 import { formatDateTime, formatRupees } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { DashboardData } from '@/types/api'
+import type { DashboardData, TeachingOverview } from '@/types/api'
 
 // Reserved status colours: always shown with an icon and a text label.
 const STATUS = { good: '#0ca30c', warning: '#fab219', critical: '#d03b3b', neutral: '#8a8984' }
@@ -46,6 +47,8 @@ export function DashboardPage() {
     queryFn: ({ signal }) => apiFetch<DashboardData>('/dashboard/', { signal, query: { term: termId } }),
   })
   const d = dashboard.data
+  // Fee money is for the office; a class teacher does not see it.
+  const showFees = FEE_ROLES.has(user.role)
   const firstName = user.full_name.split(' ')[0] || user.username
 
   return (
@@ -68,14 +71,16 @@ export function DashboardPage() {
         </div>
       ) : (
         <>
-          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+          {(user.role === 'class_teacher' || user.role === 'subject_teacher') && <MyClassesCard />}
+          <div className={cn('grid gap-4 sm:grid-cols-2', showFees ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}>
             <Kpi
               icon={Users}
               label="Students"
               value={d.students.toLocaleString('en-IN')}
-              sub={`${d.sections} sections`}
+              sub={`${d.sections} ${d.sections === 1 ? 'section' : 'sections'}`}
               to="/students"
             />
+            {showFees && (
             <Kpi
               icon={IndianRupee}
               label="Fees collected"
@@ -85,6 +90,7 @@ export function DashboardPage() {
             >
               <Meter value={Number(d.fees.percent_collected)} label="Fees collected" />
             </Kpi>
+            )}
             <Kpi
               icon={FileSpreadsheet}
               label="Papers uploaded"
@@ -251,12 +257,13 @@ function Kpi({
 type StepState = 'done' | 'active' | 'todo'
 
 function Pipeline({ d }: { d: DashboardData }) {
+  const user = useCurrentUser()
   const feesDone = d.eligibility.computed > 0
   const uploadDone = d.exams.total > 0 && d.exams.uploaded === d.exams.total
   const checkDone = Boolean(d.validation.last_run) && d.validation.open_blockers === 0
   const published = d.results.published > 0
 
-  const steps: { label: string; detail: string; to: string; icon: LucideIcon; done: boolean }[] = [
+  const allSteps: { label: string; detail: string; to: string; icon: LucideIcon; done: boolean }[] = [
     {
       label: 'Fees & eligibility',
       detail: feesDone ? `${d.eligibility.blocked} blocked · ${d.eligibility.overridden} overridden` : 'Not computed',
@@ -292,6 +299,8 @@ function Pipeline({ d }: { d: DashboardData }) {
       done: published,
     },
   ]
+  // The fee step is for the office; teachers see the marks-to-results steps only.
+  const steps = allSteps.filter((step) => step.to !== '/fees' || FEE_ROLES.has(user.role))
   const firstOpen = steps.findIndex((s) => !s.done)
 
   return (
@@ -301,7 +310,7 @@ function Pipeline({ d }: { d: DashboardData }) {
         <CardDescription>Each stage is verified against the one before it</CardDescription>
       </CardHeader>
       <CardContent>
-        <ol className="grid gap-3 md:grid-cols-4">
+        <ol className={cn('grid gap-3', steps.length === 4 ? 'md:grid-cols-4' : 'md:grid-cols-3')}>
           {steps.map((step, i) => {
             const state: StepState = step.done ? 'done' : i === firstOpen ? 'active' : 'todo'
             const Icon = step.icon
@@ -340,5 +349,50 @@ function Pipeline({ d }: { d: DashboardData }) {
         </ol>
       </CardContent>
     </Card>
+  )
+}
+
+/** A teacher's own classes: the one they run, and where they teach which subject. */
+function MyClassesCard() {
+  const classes = useStudentClasses()
+  const teaching = useQuery({
+    queryKey: ['teaching'],
+    queryFn: ({ signal }) => apiFetch<TeachingOverview>('/teaching/', { signal }),
+  })
+  if (!classes.data) return <Skeleton className="h-56 rounded-xl" />
+
+  const subjectsBySection = new Map(
+    (teaching.data?.sections ?? []).map((section) => [
+      section.id,
+      section.subjects.filter((subject) => subject.mine).map((subject) => subject.name),
+    ]),
+  )
+  const own = classes.data.filter((c) => c.mine)
+  const taught = classes.data.filter((c) => !c.mine && (subjectsBySection.get(c.id) ?? []).length > 0)
+  const students = [...own, ...taught].reduce((sum, c) => sum + c.students, 0)
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>My classes</CardTitle>
+        <CardDescription>The classes you run and the ones you teach in.</CardDescription>
+      </CardHeader>
+      <CardContent className="grid gap-5">
+        <div className="grid gap-3 sm:grid-cols-3">
+          <Figure value={students.toLocaleString('en-IN')} label="Total students" />
+          <Figure value={String(own.length + taught.length)} label="Classes in all" />
+          <Figure value={String(taught.length)} label="Classes I teach a subject in" />
+        </div>
+      </CardContent>
+    </Card>
+  )
+}
+
+function Figure({ value, label }: { value: string; label: string }) {
+  return (
+    <div className="rounded-lg bg-muted/50 px-4 py-3">
+      <div className="text-2xl font-semibold tracking-tight">{value}</div>
+      <div className="text-sm text-muted-foreground">{label}</div>
+    </div>
   )
 }

@@ -16,6 +16,7 @@ from apps.api.pagination import DefaultPagination
 from apps.api.permissions import CanResolveDiscrepancies, IsSchoolStaff
 from apps.audit.models import AuditLog
 from apps.core.tenancy import school_of
+from apps.schools.visibility import own_class_only
 
 from .engine import run_validation
 from .models import Discrepancy, Severity, ValidationRun
@@ -75,8 +76,12 @@ class ValidationSummaryView(APIView):
             .order_by("-created_at")
             .first()
         )
+        scope = Discrepancy.objects.filter(school=school, term=term)
+        own = own_class_only(school, request.user)
+        if own is not None:
+            scope = scope.filter(section_id__in=own)
         rows = (
-            Discrepancy.objects.filter(school=school, term=term)
+            scope
             .values("rule_code", "severity", "status")
             .annotate(n=Count("id"))
         )
@@ -138,6 +143,9 @@ class DiscrepancyListView(APIView):
             )
             .order_by("status", "rule_code", "section__class_level__number", "section__name", "id")
         )
+        own = own_class_only(school, request.user)
+        if own is not None:
+            qs = qs.filter(section_id__in=own)
         params = request.query_params
         for param, field in (
             ("severity", "severity"),

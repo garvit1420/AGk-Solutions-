@@ -1,12 +1,15 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2, Undo2 } from 'lucide-react'
+import { Link } from 'react-router'
 
 import { ErrorAlert, PageHeader, Select, SuccessAlert, ToneBadge } from '@/components/common'
-import { Button } from '@/components/ui/button'
+import { Alert, AlertDescription } from '@/components/ui/alert'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useCurrentUser } from '@/features/auth/currentUser'
 import { apiFetch } from '@/lib/api'
 import type { TeachingOverview, TeachingSection, TeachingSubject } from '@/types/api'
 
@@ -22,7 +25,9 @@ interface Pick {
  */
 export function MyClassesPage() {
   const queryClient = useQueryClient()
-  const [sectionId, setSectionId] = useState('')
+  const user = useCurrentUser()
+  // A class teacher lands on their own class straight away.
+  const [sectionId, setSectionId] = useState(() => String(user.class_sections[0]?.id ?? ''))
   const [notice, setNotice] = useState<string | null>(null)
 
   const teaching = useQuery({
@@ -56,9 +61,12 @@ export function MyClassesPage() {
   })
 
   const data = teaching.data
-  const sections = data?.sections ?? []
+  const allSections = data?.sections ?? []
+  // A class teacher is shown their own class only.
+  const ownIds = new Set(user.class_sections.map((c) => c.id))
+  const sections = ownIds.size > 0 ? allSections.filter((s) => ownIds.has(s.id)) : allSections
   const chosen = sections.find((s) => String(s.id) === sectionId)
-  const mine: Pick[] = sections.flatMap((section) =>
+  const mine: Pick[] = allSections.flatMap((section) =>
     section.subjects.filter((subject) => subject.mine).map((subject) => ({ section, subject })),
   )
   const canChoose = data?.can_choose ?? false
@@ -74,6 +82,21 @@ export function MyClassesPage() {
             : 'Who teaches which subject in each section. You can release a class so the right teacher can choose it.'
         }
       />
+
+      {user.class_sections.length > 0 && (
+        <Alert>
+          <AlertDescription className="flex flex-wrap items-center gap-3 text-foreground">
+            <span>
+              You are the class teacher of{' '}
+              <strong>{user.class_sections.map((s) => s.label).join(', ')}</strong>. Its marks and report cards are on
+              a separate page.
+            </span>
+            <Link to="/my-class" className={buttonVariants({ size: 'sm' })}>
+              Open my class
+            </Link>
+          </AlertDescription>
+        </Alert>
+      )}
 
       {notice && <SuccessAlert>{notice}</SuccessAlert>}
       <ErrorAlert error={teaching.error} fallback="Could not load the classes." />

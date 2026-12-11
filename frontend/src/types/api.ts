@@ -23,6 +23,8 @@ export interface SessionUser {
   role_label: string
   must_change_password: boolean
   is_superuser: boolean
+  /** The section(s) a class teacher is in charge of. Empty for everyone else. */
+  class_sections: { id: number; label: string }[]
   school: SchoolSummary | null
 }
 
@@ -63,9 +65,13 @@ export interface Student {
   date_of_birth: string | null
   gender: 'male' | 'female' | 'other' | ''
   guardian_name: string
-  guardian_phone: string
-  guardian_email: string
+  // Left out of the response for teachers.
+  guardian_phone?: string
+  guardian_email?: string
   is_active: boolean
+  /** This year's roll number and section id; absent when the student has no place this year. */
+  roll_number?: number | null
+  section?: number | null
 }
 
 export type Severity = 'blocker' | 'warning' | 'info'
@@ -667,4 +673,12 @@ export interface ClassSheet {
   subjects: { id: number; name: string; teacher: string | null; students_complete: number; students_total: number }[]
   students: ClassSheetStudent[]
   results_made: number
+}
+
+export interface StudentClass {
+  id: number
+  label: string
+  students: number
+  /** True for the section this user is the class teacher of. */
+  mine: boolean
 }

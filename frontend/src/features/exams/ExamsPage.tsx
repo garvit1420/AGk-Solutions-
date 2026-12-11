@@ -8,7 +8,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCurrentUser } from '@/features/auth/currentUser'
-import { useSections } from '@/features/school/queries'
+import { useSections, useStudentClasses } from '@/features/school/queries'
 import { useTerm } from '@/features/term/termContext'
 import { apiFetch } from '@/lib/api'
 import type { ExamRow } from '@/types/api'
@@ -28,13 +28,24 @@ export function ExamsPage() {
   const user = useCurrentUser()
   const { termId, term } = useTerm()
   const sections = useSections()
-  const isSubjectTeacher = user.role === 'subject_teacher'
-  const [section, setSection] = useState('')
-  const [mine, setMine] = useState(isSubjectTeacher)
-  const [show, setShow] = useState<'all' | 'pending'>('all')
+  // Teachers open their own papers first; the rest of the school is one tick away.
+  const isTeacher = user.role === 'subject_teacher' || user.role === 'class_teacher'
+  const classes = useStudentClasses()
+  const [picked, setPicked] = useState('')
+  const ownSections = new Set(user.class_sections.map((s) => s.id))
+  // Teachers may only pick classes they teach or run; the office sees every section.
+  const teacherClasses = [...(classes.data ?? [])].sort((a, b) => Number(b.mine) - Number(a.mine))
+  const orderedSections = [...(sections.data?.results ?? [])]
+  const section = isTeacher ? picked || String(teacherClasses[0]?.id ?? '') : picked
+  const ready = !isTeacher || classes.isSuccess
+  // In a class they only teach a subject in, a teacher sees just their own papers (the ones to fill).
+  const inOwnClass = teacherClasses.find((c) => String(c.id) === section)?.mine ?? false
+  const forcedMine = isTeacher && !inOwnClass
+  const mine = forcedMine
 
   const exams = useQuery({
     queryKey: ['exams', termId, section, mine],
+    enabled: ready,
     queryFn: ({ signal }) =>
       apiFetch<{ results: ExamRow[] }>('/exams/', {
         signal,
@@ -42,9 +53,8 @@ export function ExamsPage() {
       }),
   })
 
-  const rows = (exams.data?.results ?? []).filter(
-    (e) => show === 'all' || e.attendance_count < e.enrolled || e.marks_count < e.attendance_count,
-  )
+  const rows = (exams.data?.results ?? [])
+    .filter((e) => !/periodic/i.test(e.component))
 
   return (
     <div className="grid gap-4">
@@ -56,25 +66,26 @@ export function ExamsPage() {
         <CardContent className="flex flex-wrap items-end gap-3">
           <label className="grid gap-1 text-sm">
             Section
-            <Select value={section} onChange={(e) => setSection(e.target.value)}>
-              <option value="">All sections</option>
-              {sections.data?.results.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.class_name} - {s.name}
-                </option>
-              ))}
+            <Select value={section} onChange={(e) => setPicked(e.target.value)}>
+              {isTeacher ? (
+                teacherClasses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.label}
+                    {c.mine ? ' (my class)' : ''}
+                  </option>
+                ))
+              ) : (
+                <>
+                  <option value="">All sections</option>
+                  {orderedSections.map((s) => (
+                    <option key={s.id} value={s.id}>
+                      {s.class_name} - {s.name}
+                      {ownSections.has(s.id) ? ' (my class)' : ''}
+                    </option>
+                  ))}
+                </>
+              )}
             </Select>
-          </label>
-          <label className="grid gap-1 text-sm">
-            Show
-            <Select value={show} onChange={(e) => setShow(e.target.value as 'all' | 'pending')}>
-              <option value="all">All papers</option>
-              <option value="pending">Pending upload only</option>
-            </Select>
-          </label>
-          <label className="flex items-center gap-2 pb-1.5 text-sm">
-            <input type="checkbox" checked={mine} onChange={(e) => setMine(e.target.checked)} />
-            Only my subjects
           </label>
           <span className="ml-auto text-sm text-muted-foreground">{rows.length} papers</span>
         </CardContent>

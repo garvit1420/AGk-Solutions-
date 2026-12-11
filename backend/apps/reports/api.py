@@ -2,12 +2,15 @@ from decimal import Decimal
 
 from django.db.models import Avg, Count, Q, Sum
 from django.shortcuts import get_object_or_404
+from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.academics.api import resolve_term
 from apps.api.permissions import CanConfigureSchool, CanOverride, IsSchoolStaff
+from apps.accounts.constants import Role
 from apps.core.tenancy import school_of
+from apps.schools.visibility import own_class_only
 from apps.exams.models import Exam
 from apps.fees.models import ExamEligibility, FeeDemand, Payment
 from apps.fees.services import scheme_enrolments
@@ -26,6 +29,25 @@ def _section_for(request):
     return get_object_or_404(
         Section.objects.select_related("class_level", "class_teacher"), pk=raw, school=school_of(request)
     )
+
+
+def _own_results_only(request, queryset):
+    """A class teacher sees the results of their own section only. A subject teacher has
+    no results screen at all. The principal, admins and the accountant see everything."""
+    role = request.user.role
+    if role == Role.CLASS_TEACHER:
+        return queryset.filter(enrolment__section__class_teacher=request.user)
+    if role == Role.SUBJECT_TEACHER:
+        return queryset.none()
+    return queryset
+
+
+def _require_own_section(request, section):
+    """The parent-meeting sheet and admit cards carry guardian details, so a class
+    teacher may print them for their own section only."""
+    role = request.user.role
+    if role == Role.SUBJECT_TEACHER or (role == Role.CLASS_TEACHER and section.class_teacher_id != request.user.id):
+        raise PermissionDenied("You can print this only for the section you are the class teacher of.")
 
 
 class ComputeResultsView(APIView):
@@ -56,7 +78,7 @@ class ResultListView(APIView):
         school = school_of(request)
         term = resolve_term(request)
         results = (
-            TermResult.objects.filter(school=school, term=term)
+            _own_results_only(request, TermResult.objects.filter(school=school, term=term))
             .select_related("enrolment__student", "enrolment__section__class_level")
             .order_by(
                 "enrolment__section__class_level__number",
@@ -68,7 +90,7 @@ class ResultListView(APIView):
         if section:
             results = results.filter(enrolment__section=section)
         counts = dict(
-            TermResult.objects.filter(school=school, term=term)
+            _own_results_only(request, TermResult.objects.filter(school=school, term=term))
             .values("status")
             .annotate(n=Count("id"))
             .values_list("status", "n")
@@ -108,13 +130,16 @@ class ReportCardView(APIView):
     def get(self, request, pk):
         school = school_of(request)
         result = get_object_or_404(
-            TermResult.objects.select_related(
-                "enrolment__student",
-                "enrolment__section__class_level",
-                "enrolment__section__class_teacher",
-                "term__exam_scheme__grade_scale",
-                "academic_year",
-                "published_by",
+            _own_results_only(
+                request,
+                TermResult.objects.select_related(
+                    "enrolment__student",
+                    "enrolment__section__class_level",
+                    "enrolment__section__class_teacher",
+                    "term__exam_scheme__grade_scale",
+                    "academic_year",
+                    "published_by",
+                ),
             ),
             pk=pk,
             school=school,
@@ -204,6 +229,7 @@ class PtmSheetView(APIView):
         section = _section_for(request)
         if section is None:
             return Response({"detail": "Choose a section."}, status=400)
+        _require_own_section(request, section)
         enrolments = list(
             Enrolment.objects.filter(
                 school=school,
@@ -262,6 +288,7 @@ class AdmitCardView(APIView):
         section = _section_for(request)
         if section is None:
             return Response({"detail": "Choose a section."}, status=400)
+        _require_own_section(request, section)
         exams = (
             Exam.objects.filter(school=school, component__term=term, section=section)
             .select_related("subject", "component")
@@ -324,7 +351,12 @@ class DashboardView(APIView):
         school = school_of(request)
         term = resolve_term(request)
         year = term.exam_scheme.academic_year
-        enrolment_ids = list(scheme_enrolments(school, term).values_list("id", flat=True))
+        # A class teacher's dashboard is their own class; everyone else sees the whole school.
+        own = own_class_only(school, request.user)
+        enrolments = scheme_enrolments(school, term)
+        if own is not None:
+            enrolments = enrolments.filter(section_id__in=own)
+        enrolment_ids = list(enrolments.values_list("id", flat=True))
 
         due = FeeDemand.objects.filter(school=school, enrolment_id__in=enrolment_ids).aggregate(
             total=Sum("amount_due")
@@ -337,12 +369,19 @@ class DashboardView(APIView):
         exams = Exam.objects.filter(school=school, component__term=term).annotate(
             marks_count=Count("mark_entries")
         )
-        open_findings = Discrepancy.objects.filter(
-            school=school, term=term, status=Discrepancy.Status.OPEN
-        )
+        findings = Discrepancy.objects.filter(school=school, term=term)
+        term_results = TermResult.objects.filter(school=school, term=term)
+        sections = Section.objects.filter(school=school, class_level__in=term.exam_scheme.class_levels.all())
+        if own is not None:
+            eligibility = eligibility.filter(enrolment__section_id__in=own)
+            exams = exams.filter(section_id__in=own)
+            findings = findings.filter(section_id__in=own)
+            term_results = term_results.filter(enrolment__section_id__in=own)
+            sections = sections.filter(pk__in=own)
+        open_findings = findings.filter(status=Discrepancy.Status.OPEN)
         last_run = ValidationRun.objects.filter(school=school, term=term).order_by("-created_at").first()
         results = dict(
-            TermResult.objects.filter(school=school, term=term)
+            term_results
             .values("status")
             .annotate(n=Count("id"))
             .values_list("status", "n")
@@ -352,9 +391,7 @@ class DashboardView(APIView):
             {
                 "term": {"id": term.pk, "name": term.name, "academic_year": year.name},
                 "students": len(enrolment_ids),
-                "sections": Section.objects.filter(
-                    school=school, class_level__in=term.exam_scheme.class_levels.all()
-                ).count(),
+                "sections": sections.count(),
                 "fees": {
                     "due": str(due),
                     "collected": str(min(paid, due)),
@@ -382,26 +419,28 @@ class DashboardView(APIView):
                     "open_blockers": open_findings.filter(severity=Severity.BLOCKER).count(),
                     "open_warnings": open_findings.filter(severity=Severity.WARNING).count(),
                     "open_info": open_findings.filter(severity=Severity.INFO).count(),
-                    "closed": Discrepancy.objects.filter(school=school, term=term)
-                    .filter(~Q(status=Discrepancy.Status.OPEN))
-                    .count(),
+                    "closed": findings.filter(~Q(status=Discrepancy.Status.OPEN)).count(),
                 },
                 "results": {
                     "draft": results.get(TermResult.Status.DRAFT, 0),
                     "published": results.get(TermResult.Status.PUBLISHED, 0),
                     "withheld": results.get(TermResult.Status.WITHHELD, 0),
                 },
-                "charts": self._charts(school, term, open_findings),
+                "charts": self._charts(school, term, open_findings, own),
             }
         )
 
     @staticmethod
-    def _charts(school, term, open_findings):
+    def _charts(school, term, open_findings, own=None):
         """Aggregates for the dashboard charts, from the latest computed results."""
         scheme = term.exam_scheme
         computed = TermResult.objects.filter(school=school, term=term).exclude(
             outcome=TermResult.Outcome.INCOMPLETE
         )
+        annual = AnnualResult.objects.filter(school=school, exam_scheme=scheme)
+        if own is not None:
+            computed = computed.filter(enrolment__section_id__in=own)
+            annual = annual.filter(enrolment__section_id__in=own)
         grade_counts = dict(computed.values("grade").annotate(n=Count("id")).values_list("grade", "n"))
         grades = [
             {"grade": band.grade, "count": grade_counts.get(band.grade, 0)}
@@ -424,7 +463,7 @@ class DashboardView(APIView):
             for row in open_findings.values("rule_code", "severity").annotate(n=Count("id")).order_by("-n", "rule_code")
         ]
         promotion = dict(
-            AnnualResult.objects.filter(school=school, exam_scheme=scheme)
+            annual
             .values("promotion")
             .annotate(n=Count("id"))
             .values_list("promotion", "n")
@@ -470,7 +509,7 @@ class AnnualListView(APIView):
     def get(self, request):
         school = school_of(request)
         scheme = resolve_term(request).exam_scheme
-        all_results = AnnualResult.objects.filter(school=school, exam_scheme=scheme)
+        all_results = _own_results_only(request, AnnualResult.objects.filter(school=school, exam_scheme=scheme))
         results = all_results.select_related(
             "enrolment__student", "enrolment__section__class_level"
         ).order_by(
@@ -532,12 +571,15 @@ class AnnualReportCardView(APIView):
     def get(self, request, pk):
         school = school_of(request)
         result = get_object_or_404(
-            AnnualResult.objects.select_related(
-                "enrolment__student",
-                "enrolment__section__class_level",
-                "enrolment__section__class_teacher",
-                "exam_scheme__grade_scale",
-                "academic_year",
+            _own_results_only(
+                request,
+                AnnualResult.objects.select_related(
+                    "enrolment__student",
+                    "enrolment__section__class_level",
+                    "enrolment__section__class_teacher",
+                    "exam_scheme__grade_scale",
+                    "academic_year",
+                ),
             ),
             pk=pk,
             school=school,

@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
+import { useSearchParams } from 'react-router'
 import { ChevronLeft, ChevronRight, Download, Search, Upload } from 'lucide-react'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -20,7 +21,7 @@ import {
   TableRow,
 } from '@/components/ui/table'
 import { useCurrentUser } from '@/features/auth/currentUser'
-import { useStudents } from '@/features/school/queries'
+import { useStudentClasses, useStudents } from '@/features/school/queries'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { ApiError, apiFetch } from '@/lib/api'
 import type { UploadResponse } from '@/types/api'
@@ -33,12 +34,28 @@ export function StudentsPage() {
   const user = useCurrentUser()
   const queryClient = useQueryClient()
   const canAdd = ONBOARDING_ROLES.has(user.role)
+  // Teachers see only their own classes' students, and not the guardians' phone numbers.
+  const isTeacher = user.role === 'class_teacher' || user.role === 'subject_teacher'
+  const columns = isTeacher ? 5 : 6
   const [notice, setNotice] = useState<string | null>(null)
   const [searchInput, setSearchInput] = useState('')
   const [page, setPage] = useState(1)
   const search = useDebouncedValue(searchInput.trim())
 
-  const students = useStudents({ search, page })
+  // One class at a time. A class teacher opens on their own class; everyone else on the first.
+  const classes = useStudentClasses()
+  const [params, setParams] = useSearchParams()
+  const picked = params.get('section')
+  const fallback = classes.data?.find((c) => c.mine) ?? classes.data?.[0]
+  const section = picked === 'all' && !isTeacher ? '' : picked && picked !== 'all' ? picked : String(fallback?.id ?? '')
+  const classLabel = new Map((classes.data ?? []).map((c) => [c.id, c.label]))
+  const chosenClass = classes.data?.find((c) => String(c.id) === section)
+  const students = useStudents({ search, page, section, enabled: classes.isSuccess })
+
+  function pickClass(value: string) {
+    setParams({ section: value }, { replace: true })
+    setPage(1)
+  }
   const total = students.data?.count ?? 0
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
@@ -53,7 +70,7 @@ export function StudentsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Students</h1>
           <p className="text-sm text-muted-foreground">
-            {students.data ? `${total.toLocaleString('en-IN')} on record` : 'Loading…'}
+            {students.data ? `${total.toLocaleString('en-IN')} ${chosenClass ? `in ${chosenClass.label}` : 'on record'}` : 'Loading…'}
           </p>
         </div>
         <div className="relative w-full sm:w-72">
@@ -71,6 +88,36 @@ export function StudentsPage() {
           />
         </div>
       </div>
+
+      {classes.data && classes.data.length > 0 && (
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Class">
+          {!isTeacher && (
+            <Button
+              role="tab"
+              aria-selected={section === ''}
+              size="sm"
+              variant={section === '' ? 'default' : 'outline'}
+              onClick={() => pickClass('all')}
+            >
+              All classes
+            </Button>
+          )}
+          {classes.data.map((c) => (
+            <Button
+              key={c.id}
+              role="tab"
+              aria-selected={String(c.id) === section}
+              size="sm"
+              variant={String(c.id) === section ? 'default' : 'outline'}
+              onClick={() => pickClass(String(c.id))}
+            >
+              {c.label.replace('Class ', '')}
+              {c.mine && ' (my class)'}
+              <span className="ml-1 opacity-70">· {c.students}</span>
+            </Button>
+          ))}
+        </div>
+      )}
 
       {canAdd && (
         <Card className="py-4">
@@ -136,10 +183,11 @@ export function StudentsPage() {
           <Table>
             <TableHeader>
               <TableRow>
-                <TableHead className="pl-4">Admission No.</TableHead>
+                <TableHead className="w-16 pl-4">Roll</TableHead>
+                <TableHead>Admission No.</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead className="hidden md:table-cell">Guardian</TableHead>
-                <TableHead className="hidden md:table-cell">Phone</TableHead>
+                {!isTeacher && <TableHead className="hidden md:table-cell">Phone</TableHead>}
                 <TableHead className="pr-4 text-right">Status</TableHead>
               </TableRow>
             </TableHeader>
@@ -147,7 +195,7 @@ export function StudentsPage() {
               {students.isPending &&
                 Array.from({ length: 8 }, (_, i) => (
                   <TableRow key={i}>
-                    <TableCell colSpan={5} className="px-4">
+                    <TableCell colSpan={columns} className="px-4">
                       <Skeleton className="h-5 w-full" />
                     </TableCell>
                   </TableRow>
@@ -155,7 +203,7 @@ export function StudentsPage() {
 
               {students.data?.results.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} className="py-10 text-center text-muted-foreground">
+                  <TableCell colSpan={columns} className="py-10 text-center text-muted-foreground">
                     {search ? `No students match “${search}”.` : 'No students yet.'}
                   </TableCell>
                 </TableRow>
@@ -163,16 +211,24 @@ export function StudentsPage() {
 
               {students.data?.results.map((student) => (
                 <TableRow key={student.id}>
-                  <TableCell className="pl-4 font-mono text-xs">
-                    {student.admission_number}
+                  <TableCell className="pl-4 tabular-nums">{student.roll_number ?? '—'}</TableCell>
+                  <TableCell className="font-mono text-xs">{student.admission_number}</TableCell>
+                  <TableCell className="font-medium">
+                    {student.full_name}
+                    {section === '' && student.section ? (
+                      <div className="text-xs font-normal text-muted-foreground">
+                        {classLabel.get(student.section)}
+                      </div>
+                    ) : null}
                   </TableCell>
-                  <TableCell className="font-medium">{student.full_name}</TableCell>
                   <TableCell className="hidden md:table-cell">
                     {student.guardian_name || '—'}
                   </TableCell>
-                  <TableCell className="hidden tabular-nums md:table-cell">
-                    {student.guardian_phone || '—'}
-                  </TableCell>
+                  {!isTeacher && (
+                    <TableCell className="hidden tabular-nums md:table-cell">
+                      {student.guardian_phone || '—'}
+                    </TableCell>
+                  )}
                   <TableCell className="pr-4 text-right">
                     <Badge variant={student.is_active ? 'secondary' : 'outline'}>
                       {student.is_active ? 'Active' : 'Left'}

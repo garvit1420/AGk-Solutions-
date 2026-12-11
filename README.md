@@ -160,7 +160,7 @@ python manage.py seed_demo --reset
 python manage.py runserver
 ```
 
-> **Demo Seed Data**: Creates **Sunrise Public School** with 1,200 students across Classes 1–10, 40 sections, fee records, Term 1 & Term 2 exams, and **53 planted errors** in Term 1 to test the discrepancy engine.
+> **Demo Seed Data**: Creates **Sunrise Public School** with 300 students across Classes 1–5 (sections A and B), 5 subject teachers (English, Hindi, Mathematics, Science and Computer), with each section's single class teacher also teaching a subject in three other classes, fee records, Term 1 & Term 2 exams, and **53 planted errors** in Term 1 to test the discrepancy engine. For the large version (1,200 students, Classes 1–10, four sections each) run `python manage.py seed_demo --reset --classes 10 --sections 4`. Every demo login is listed in [DEMO_LOGINS.md](DEMO_LOGINS.md).
 
 ### Step 2: Frontend Setup
 
@@ -187,8 +187,8 @@ All demo accounts share the password: `Sunrise@2026`
 |---|---|---|
 | `sunrise.principal` | Principal | Full access: fee overrides, run discrepancy checks, publish results |
 | `sunrise.accountant` | Accountant | Fees and payment recording only |
-| `sunrise.ct7a` | Class Teacher (7-A) | Attendance, section marks, and discrepancy resolution for Class 7-A |
-| `sunrise.math1` | Subject Teacher | Marks entry for assigned Mathematics papers only |
+| `sunrise.maheshvyas` | Class Teacher (3-A) | Attendance, section marks, and discrepancy resolution for Class 3-A |
+| `sunrise.gopalsaini` | Subject Teacher | Marks entry for assigned Mathematics papers only |
 
 ### Evaluation Quick-Test Flow
 1. **Login** as `sunrise.principal`.

@@ -22,8 +22,10 @@ from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.accounts.constants import Role
 from apps.audit.models import AuditLog
 from apps.core.tenancy import school_of
+from apps.schools.models import Section
 
 
 def _client_ip(request):
@@ -42,6 +44,14 @@ def _serialise_user(user, school):
         "role_label": user.get_role_display(),
         "must_change_password": user.must_change_password,
         "is_superuser": user.is_superuser,
+        "class_sections": [
+            {"id": s.pk, "label": str(s)}
+            for s in Section.objects.filter(school=school, class_teacher=user)
+            .select_related("class_level")
+            .order_by("class_level__number", "name")
+        ]
+        if school and user.role == Role.CLASS_TEACHER
+        else [],
         "school": (
             {
                 "id": school.pk,

@@ -2,18 +2,21 @@
 
     python manage.py seed_demo --reset
 
-Creates "Sunrise Public School": Classes 1-10, sections A-D, 30 students
-each (1,200), teachers, fees, Term 1 exams with attendance and marks, monthly
+Creates "Sunrise Public School": by default Classes 1-5 with sections A and B,
+30 students each (300), teachers, fees, Term 1 exams with attendance and marks, monthly
 attendance - and a known list of errors of every kind the discrepancy engine
 detects. The list is saved with the same fingerprints the engine uses, so the
 validation screen can show "planted N, found N".
 
-Every login uses the password printed at the end.
+Every login uses the password printed at the end. For the large version of
+the demo (Classes 1-10, sections A-D, 1,200 students) add
+``--classes 10 --sections 4``.
 """
 
 import itertools
 import json
 import random
+import re
 from datetime import date, timedelta
 from decimal import Decimal
 
@@ -62,7 +65,7 @@ TEACHERS = ["Ramesh Bhati", "Sunita Sharma", "Anil Joshi", "Kavita Rathore", "Ma
             "Kailash Choudhary", "Renu Kumawat", "Girdhari Lal Meena", "Savita Bohra", "Arvind Jangid"]
 
 SUBJECTS = {
-    "primary": [("English", "ENG"), ("Hindi", "HIN"), ("Mathematics", "MATH"), ("EVS", "EVS"), ("Computer", "COMP")],
+    "primary": [("English", "ENG"), ("Hindi", "HIN"), ("Mathematics", "MATH"), ("Science", "SCI"), ("Computer", "COMP")],
     "middle": [("English", "ENG"), ("Hindi", "HIN"), ("Mathematics", "MATH"), ("Science", "SCI"),
                ("Social Science", "SST"), ("Sanskrit", "SKT")],
     "secondary": [("English", "ENG"), ("Hindi", "HIN"), ("Mathematics", "MATH"), ("Science", "SCI"),
@@ -70,6 +73,9 @@ SUBJECTS = {
 }
 GRADES = [("A1", 91, 100, True), ("A2", 81, 90, True), ("B1", 71, 80, True), ("B2", 61, 70, True),
           ("C1", 51, 60, True), ("C2", 41, 50, True), ("D", 33, 40, True), ("E", 0, 32, False)]
+
+
+SECTIONS_PER_TEACHER = 5
 
 
 def subject_group(number):
@@ -82,9 +88,15 @@ class Command(BaseCommand):
     def add_arguments(self, parser):
         parser.add_argument("--reset", action="store_true", help="Delete the existing demo school first.")
         parser.add_argument("--per-section", type=int, default=30)
+        # At least 3 classes of 2 sections: some planted errors need two sections of one
+        # class (a column copied between them) and a fee-gated class beside an ungated one.
+        parser.add_argument("--classes", type=int, default=5, choices=range(3, 11), metavar="3-10",
+                            help="Classes 1 to N (default 5).")
+        parser.add_argument("--sections", type=int, default=2, choices=range(2, 5), metavar="2-4",
+                            help="Sections per class, A onwards (default 2).")
         parser.add_argument("--seed", type=int, default=2026)
 
-    def handle(self, *args, reset, per_section, seed, **options):
+    def handle(self, *args, reset, per_section, seed, classes, sections, **options):
         existing = School.objects.filter(code=CODE).first()
         if existing and not reset:
             raise CommandError(f"School '{CODE}' already exists. Re-run with --reset to rebuild it.")
@@ -93,12 +105,13 @@ class Command(BaseCommand):
             if existing:
                 existing.delete()
                 self.stdout.write("Deleted the previous demo school.")
-            self.build(per_section)
+            self.build(per_section, classes, sections)
+        self.classes = classes
         self.report()
 
     # ------------------------------------------------------------------ build
 
-    def build(self, per_section):
+    def build(self, per_section, classes=5, section_count=2):
         rng = self.rng
         self.school = school = School.objects.create(
             name="Sunrise Public School",
@@ -111,7 +124,9 @@ class Command(BaseCommand):
             contact_phone="9829012345",
             minimum_attendance_percent=75,
             fee_gate_enabled=True,
-            fee_gate_from_class=9,
+            # Fees block the exam from the top two classes (9 and 10 in the full
+            # demo) and only withhold the report card below that, as the RTE Act asks.
+            fee_gate_from_class=max(1, classes - 1),
         )
         self.year = year = AcademicYear.objects.create(
             school=school, name="2026-27", start_date=date(2026, 4, 1), end_date=date(2027, 3, 31), is_current=True
@@ -126,12 +141,14 @@ class Command(BaseCommand):
             TEACHERS, (f"{first} {last}" for last in SURNAMES for first in BOYS + GIRLS)
         )
         levels, sections = [], []
-        for number in range(1, 11):
+        for number in range(1, classes + 1):
             level = ClassLevel.objects.create(school=school, number=number)
             levels.append(level)
-            for name in "ABCD":
+            for name in "ABCD"[:section_count]:
                 first, *rest = next(teachers).split(" ", 1)
-                teacher = self.user(f"ct{number}{name.lower()}", Role.CLASS_TEACHER, first, rest[0] if rest else "")
+                teacher = self.user("", Role.CLASS_TEACHER, first, rest[0] if rest else "", by_name=True)
+                if number == min(3, classes) and name == "A":
+                    self.sample_class_teacher = (teacher.username, f"{number}-{name}")
                 sections.append(Section.objects.create(
                     school=school, class_level=level, name=name, class_teacher=teacher, room_number=f"{number}{name}"
                 ))
@@ -155,14 +172,16 @@ class Command(BaseCommand):
             school=school, exam_scheme=scheme, name="Term 2", sequence=2, weight_percent=50,
             starts_on=date(2027, 3, 1), ends_on=date(2027, 3, 20),
         )
-        pt = AssessmentComponent.objects.create(school=school, term=term, name="Periodic Test", code="PT1", max_marks=20, sequence=1)
-        hy = AssessmentComponent.objects.create(school=school, term=term, name="Half Yearly Exam", code="HY", max_marks=80, sequence=2)
-        pt2 = AssessmentComponent.objects.create(school=school, term=term2, name="Periodic Test", code="PT2", max_marks=20, sequence=1)
-        an = AssessmentComponent.objects.create(school=school, term=term2, name="Annual Exam", code="AN", max_marks=80, sequence=2)
-        self.pt, self.hy = pt, hy
-        self.term2, self.term2_components = term2, (pt2, an)
+        # One paper per term for now: periodic tests are left out of the demo.
+        hy = AssessmentComponent.objects.create(school=school, term=term, name="Half Yearly Exam", code="HY", max_marks=80, sequence=1)
+        an = AssessmentComponent.objects.create(school=school, term=term2, name="Annual Exam", code="AN", max_marks=80, sequence=1)
+        self.hy = hy
+        self.term2, self.term2_components = term2, (an,)
 
-        # Subjects and subject teachers (one teacher covers up to 8 sections)
+        # Subjects and their teachers. Every section has exactly one class teacher, and each
+        # class teacher also teaches a subject in three OTHER sections (never their own), as
+        # happens in a real school. In every section three of the subjects are taught by such
+        # visiting class teachers and the rest by the dedicated subject teachers.
         subjects = {}
         for level in levels:
             for order, (name, code) in enumerate(SUBJECTS[subject_group(level.number)], start=1):
@@ -171,15 +190,34 @@ class Command(BaseCommand):
                 )
         pools = {}
         assignments = []
+        class_teacher_slots = {}
+        for position, section in enumerate(sections):
+            level_subjects = [s for (level_id, _), s in subjects.items() if level_id == section.class_level_id]
+            givers_here = set()
+            for step in range(3):
+                # Class teachers of the sections 1, 2 and 3 classes back (wrapping round).
+                giver = sections[(position - section_count * (step + 1)) % len(sections)]
+                if giver.id == section.id or giver.id in givers_here:
+                    continue  # tiny demos: never their own section, never twice in one section
+                givers_here.add(giver.id)
+                subject = level_subjects[(position + step) % len(level_subjects)]
+                class_teacher_slots[(section.id, subject.id)] = giver.class_teacher
         for section in sections:
             for (level_id, code), subject in subjects.items():
                 if level_id != section.class_level_id:
                     continue
+                visiting = class_teacher_slots.get((section.id, subject.id))
+                if visiting is not None:
+                    assignments.append(TeacherAssignment(
+                        school=school, academic_year=year, teacher=visiting, section=section, subject=subject,
+                    ))
+                    continue
                 pool = pools.setdefault(code, [])
-                if not pool or pool[-1][1] >= 8:
+                if not pool or pool[-1][1] >= SECTIONS_PER_TEACHER:
                     first, *rest = next(teachers).split(" ", 1)
-                    pool.append([self.user(f"{code.lower()}{len(pool) + 1}", Role.SUBJECT_TEACHER, first,
-                                           rest[0] if rest else ""), 0])
+                    pool.append([self.user("", Role.SUBJECT_TEACHER, first, rest[0] if rest else "", by_name=True), 0])
+                    if code == "MATH" and len(pool) == 1:
+                        self.sample_math_teacher = pool[0][0].username
                 pool[-1][1] += 1
                 assignments.append(TeacherAssignment(
                     school=school, academic_year=year, teacher=pool[-1][0], section=section, subject=subject
@@ -240,15 +278,12 @@ class Command(BaseCommand):
                 if level_id != section.class_level_id:
                     continue
                 offset = subject.display_order - 1
-                exams.append(Exam(school=school, academic_year=year, component=pt, section=section,
-                                  subject=subject, held_on=date(2026, 8, 17) + timedelta(days=offset),
-                                  status=Exam.Status.MARKS_UPLOADED))
                 exams.append(Exam(school=school, academic_year=year, component=hy, section=section,
                                   subject=subject, held_on=date(2026, 9, 14) + timedelta(days=2 * offset),
                                   status=Exam.Status.MARKS_UPLOADED))
         self.exams = Exam.objects.bulk_create(exams, batch_size=500)
         for exam in self.exams:
-            exam.component = pt if exam.component_id == pt.id else hy
+            exam.component = hy
 
         self.generate_marks()
         self.planted = []
@@ -258,7 +293,16 @@ class Command(BaseCommand):
         self.write_daily_attendance()
         self.write_manifest()
 
-    def user(self, short, role, first, last):
+    def user(self, short, role, first, last, by_name=False):
+        """Creates a login. Teachers get their own name as the username (``sunrise.rameshbhati``),
+        with a number added if two teachers share a name."""
+        used = self.__dict__.setdefault("used_usernames", set())
+        if by_name:
+            base = re.sub(r"[^a-z0-9]", "", f"{first}{last}".lower()) or "teacher"
+            short, n = base, 2
+            while short in used:
+                short, n = f"{base}{n}", n + 1
+        used.add(short)
         return User.objects.create(
             username=f"{CODE}.{short}", password=self.password_hash, school=self.school, role=role,
             first_name=first, last_name=last, phone=f"98{self.rng.randint(10000000, 99999999)}",
@@ -363,7 +407,6 @@ class Command(BaseCommand):
         protected_exams, reserved_students, used = set(), set(), set()
 
         hy_exams = [e for e in self.exams if e.component_id == self.hy.id]
-        pt_exams = [e for e in self.exams if e.component_id == self.pt.id]
 
         def pick_exam(pool):
             choices = [e for e in pool if e.id not in protected_exams]
@@ -373,7 +416,7 @@ class Command(BaseCommand):
 
         # R01: two papers never uploaded
         for _ in range(2):
-            exam = pick_exam(hy_exams + pt_exams)
+            exam = pick_exam(hy_exams)
             for e in self.by_section[exam.section_id]:
                 self.att.pop((exam.id, e.id), None)
                 self.marks.pop((exam.id, e.id), None)
@@ -497,7 +540,7 @@ class Command(BaseCommand):
             used.update((ex.id, e.id) for ex, e in chosen)
             return chosen
 
-        for exam, e in pick_pairs(pt_exams, 8):  # R05 above maximum
+        for exam, e in pick_pairs(hy_exams, 8):  # R05 above maximum
             value = exam.component.max_marks + rng.randint(3, 15)
             self.marks[(exam.id, e.id)] = (Decimal(value), False)
             self.plant("R05", f"{exam.id}:{e.id}", f"{value}/{exam.component.max_marks}: {self.label(exam.id, e.id)}")
@@ -575,7 +618,7 @@ class Command(BaseCommand):
         consequence too.
         """
         rng = self.rng
-        term2, (pt2, an) = self.term2, self.term2_components
+        term2, (an,) = self.term2, self.term2_components
         Payment.objects.bulk_create([
             Payment(school=self.school, fee_demand=d, amount=d.amount_due,
                     paid_on=date(2026, 12, rng.randint(1, 14)), mode=rng.choice(["cash", "upi", "bank_transfer"]),
@@ -592,9 +635,6 @@ class Command(BaseCommand):
                 if level_id != section.class_level_id:
                     continue
                 offset = subject.display_order - 1
-                exams.append(Exam(school=self.school, academic_year=self.year, component=pt2, section=section,
-                                  subject=subject, held_on=date(2027, 1, 18) + timedelta(days=offset),
-                                  status=Exam.Status.MARKS_UPLOADED))
                 exams.append(Exam(school=self.school, academic_year=self.year, component=an, section=section,
                                   subject=subject, held_on=date(2027, 3, 1) + timedelta(days=2 * offset),
                                   status=Exam.Status.MARKS_UPLOADED))
@@ -603,7 +643,7 @@ class Command(BaseCommand):
         attendance, marks = [], []
         offsets = {}
         for exam in exams:
-            maximum = pt2.max_marks if exam.component_id == pt2.id else an.max_marks
+            maximum = an.max_marks
             for e in self.by_section[exam.section_id]:
                 d = decisions.get(e.id)
                 if d is not None and not d.may_sit_exam:
@@ -649,7 +689,7 @@ class Command(BaseCommand):
             (f"{CODE}.principal", "Principal - everything, overrides, publishing"),
             (f"{CODE}.admin", "School admin"),
             (f"{CODE}.accountant", "Accountant - fees"),
-            (f"{CODE}.ct7a", "Class teacher of 7-A"),
-            (f"{CODE}.math1", "Mathematics teacher"),
+            (self.sample_class_teacher[0], f"Class teacher of {self.sample_class_teacher[1]}"),
+            (self.sample_math_teacher, "Mathematics teacher"),
         ]:
             self.stdout.write(f"  {username:24} {role}")
