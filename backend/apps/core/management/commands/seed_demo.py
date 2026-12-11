@@ -17,7 +17,7 @@ import itertools
 import json
 import random
 import re
-from datetime import date, timedelta
+from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
 from django.conf import settings
@@ -38,7 +38,7 @@ from apps.academics.models import (
 from apps.accounts.constants import Role
 from apps.accounts.models import User
 from apps.exams.models import DailyAttendance, Exam, ExamAttendance, MarkEntry
-from apps.fees.models import ExamEligibility, FeeDemand, Payment
+from apps.fees.models import ExamEligibility, FeeDemand, Payment, PaymentReceipt
 from apps.fees.services import compute_eligibility
 from apps.reports.models import TermResult
 from apps.reports.services import compute_results
@@ -321,6 +321,7 @@ class Command(BaseCommand):
         card = self._student_with_published_report_card(seen_class=3)
         if card is not None:
             picked.append(card)
+            self._add_receipts(card)
         self.demo_students = []
         for e in picked:
             name = _free_username(self.school, e.student)
@@ -331,6 +332,28 @@ class Command(BaseCommand):
             )
             GuardianLink.objects.create(school=self.school, user=user, student=e.student)
             self.demo_students.append((user.username, e.roll_number, e.student.full_name, str(e.section)))
+
+    def _add_receipts(self, enrolment):
+        """Gives a fully paid student a receipt for each payment they made.
+
+        The seed records fee payments directly, which the portal's receipt list
+        does not show. A receipt per payment (dated when it was paid, flagged as
+        demo) lets that list be tried too.
+        """
+        owed = sum((d.amount_due for d in FeeDemand.objects.filter(
+            school=self.school, enrolment=enrolment)), Decimal("0"))
+        for payment in Payment.objects.filter(
+            school=self.school, fee_demand__enrolment=enrolment, receipt__isnull=True
+        ).order_by("paid_on", "id"):
+            owed -= payment.amount
+            receipt = PaymentReceipt.objects.create(
+                school=self.school, enrolment=enrolment, amount=payment.amount, mode=payment.mode,
+                reference=payment.reference, balance_after=owed, is_demo=True,
+            )
+            # created_at is set automatically; back-date it to the day it was paid.
+            paid_at = timezone.make_aware(datetime.combine(payment.paid_on, time(11, 0)))
+            PaymentReceipt.objects.filter(pk=receipt.pk).update(created_at=paid_at)
+            Payment.objects.filter(pk=payment.pk).update(receipt=receipt)
 
     def _student_with_published_report_card(self, seen_class):
         """Computes both terms for one section and publishes one paid student's results.
