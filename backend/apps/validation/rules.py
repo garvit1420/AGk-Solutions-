@@ -194,29 +194,26 @@ def present_but_marked_absent(ctx):
 
 @rule("R09", Severity.BLOCKER, "Not eligible but sat exam", "Cross-reference")
 def ineligible_student_sat_exam(ctx):
-    for enrolment_id, decision in ctx.eligibility.items():
-        if decision.may_sit_exam:
-            continue
-        sat = [
-            exam_id
-            for (exam_id, e_id), att in ctx.attendance.items()
-            if e_id == enrolment_id and att.presence == Presence.PRESENT
-        ]
-        scored = [
-            exam_id
-            for (exam_id, e_id), mark in ctx.marks.items()
-            if e_id == enrolment_id and not mark.is_absent
-        ]
-        if sat or scored:
-            yield ctx.finding(
-                "R09",
-                f"{ctx.student_label(enrolment_id)} was blocked for unpaid fees "
-                f"(Rs. {decision.outstanding_amount} outstanding) but sat "
-                f"{len(set(sat) | set(scored))} paper(s) without a principal override.",
-                enrolment_id=enrolment_id,
-                details={"outstanding": _num(decision.outstanding_amount)},
-            )
+    # One pass over the records: which papers did each student sit?
+    papers = defaultdict(set)
+    for (exam_id, enrolment_id), att in ctx.attendance.items():
+        if att.presence == Presence.PRESENT:
+            papers[enrolment_id].add(exam_id)
+    for (exam_id, enrolment_id), mark in ctx.marks.items():
+        if not mark.is_absent:
+            papers[enrolment_id].add(exam_id)
 
+    for enrolment_id, decision in ctx.eligibility.items():
+        if decision.may_sit_exam or not papers.get(enrolment_id):
+            continue
+        yield ctx.finding(
+            "R09",
+            f"{ctx.student_label(enrolment_id)} was blocked for unpaid fees "
+            f"(Rs. {decision.outstanding_amount} outstanding) but sat "
+            f"{len(papers[enrolment_id])} paper(s) without a principal override.",
+            enrolment_id=enrolment_id,
+            details={"outstanding": _num(decision.outstanding_amount)},
+        )
 
 @rule("R10", Severity.WARNING, "Attendance below minimum", "Cross-reference")
 def low_attendance(ctx):
