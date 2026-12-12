@@ -16,6 +16,7 @@ from django.db.models import Sum
 from django.utils import timezone
 
 from apps.academics.models import TeacherAssignment
+from apps.core.settings_registry import load_settings
 from apps.exams.models import DailyAttendance, Exam, ExamAttendance, MarkEntry
 from apps.fees.models import ExamEligibility
 from apps.schools.models import Enrolment, Section
@@ -33,6 +34,8 @@ class ValidationContext:
         self.school = school
         self.term = term
         self.year = term.exam_scheme.academic_year
+        self.settings = load_settings(school)
+        self.attendance_on = self.settings["feature.attendance"]
 
         self.exams = {
             e.id: e
@@ -49,10 +52,14 @@ class ValidationContext:
             ).select_related("student", "section__class_level")
         }
 
-        self.attendance = {
-            (a.exam_id, a.enrolment_id): a
-            for a in ExamAttendance.objects.filter(school=school, exam_id__in=exam_ids)
-        }
+        self.attendance = (
+            {
+                (a.exam_id, a.enrolment_id): a
+                for a in ExamAttendance.objects.filter(school=school, exam_id__in=exam_ids)
+            }
+            if self.attendance_on
+            else {}
+        )
         self.marks = {
             (m.exam_id, m.enrolment_id): m
             for m in MarkEntry.objects.filter(school=school, exam_id__in=exam_ids)
@@ -87,6 +94,11 @@ class ValidationContext:
             .annotate(present=Sum("days_present"), working=Sum("working_days"))
         }
 
+        self._rosters = defaultdict(list)
+        for enrolment in sorted(self.enrolments.values(), key=lambda e: e.roll_number):
+            if enrolment.status == Enrolment.Status.ACTIVE:
+                self._rosters[enrolment.section_id].append(enrolment)
+
         self._main_component_ids = self._main_components()
         self.main_percent_by_student = self._main_percentages()
         self._marks_by_roll_cache = {}
@@ -118,6 +130,10 @@ class ValidationContext:
                 continue
             result[enrolment_id][exam_id] = mark.marks_obtained / maximum * Decimal(100)
         return result
+
+    def roster(self, section_id):
+        """Active enrolments of a section, by roll number."""
+        return self._rosters.get(section_id, [])
 
     def marks_by_roll(self, exam_id):
         if exam_id not in self._marks_by_roll_cache:
@@ -164,6 +180,7 @@ class ValidationContext:
         teacher_id=None,
         key=None,
         details=None,
+        severity=None,
     ):
         info = rules.REGISTRY[code]
         if exam is not None:
@@ -178,7 +195,7 @@ class ValidationContext:
             key = f"{exam.id if exam else '-'}:{enrolment_id or '-'}"
         return rules.Finding(
             rule_code=code,
-            severity=info.severity,
+            severity=severity or info.severity,
             message=message[:300],
             fingerprint=f"T{self.term.id}:{code}:{key}",
             exam_id=exam.id if exam else None,
@@ -192,7 +209,7 @@ class ValidationContext:
 
 def collect_findings(ctx):
     findings = {}
-    for info in rules.REGISTRY.values():
+    for info in rules.enabled_rules(ctx.settings):
         for finding in info.func(ctx):
             findings.setdefault(finding.fingerprint, finding)
     return findings
@@ -240,6 +257,7 @@ def run_validation(school, term, user=None):
             continue
 
         current.validation_run = run
+        current.severity = f.severity
         current.message = f.message
         current.details = f.details
         current.mark_entry_id = f.mark_entry_id
@@ -265,6 +283,7 @@ def run_validation(school, term, user=None):
         to_update,
         [
             "validation_run",
+            "severity",
             "message",
             "details",
             "mark_entry",
@@ -280,7 +299,7 @@ def run_validation(school, term, user=None):
     counts = defaultdict(int)
     for f in findings.values():
         counts[f.severity] += 1
-    run.rules_executed = len(rules.REGISTRY)
+    run.rules_executed = len(rules.enabled_rules(ctx.settings))
     run.records_checked = len(ctx.marks) + len(ctx.attendance)
     run.blocker_count = counts[Severity.BLOCKER]
     run.warning_count = counts[Severity.WARNING]

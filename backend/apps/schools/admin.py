@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import AcademicYear, ClassLevel, Enrolment, School, Section, Student
+from .models import AcademicYear, ClassLevel, Department, Enrolment, School, Section, Student, Teacher
 
 
 @admin.register(School)
@@ -51,9 +51,25 @@ class SectionAdmin(admin.ModelAdmin):
 
 @admin.register(Student)
 class StudentAdmin(admin.ModelAdmin):
-    list_display = ["admission_number", "full_name", "school", "guardian_phone", "is_active"]
-    list_filter = ["school", "is_active", "gender"]
+    list_display = ["admission_number", "full_name", "department", "semester", "user", "is_active"]
+    list_filter = ["school", "department", "semester", "is_active", "gender"]
     search_fields = ["admission_number", "first_name", "last_name", "guardian_name"]
+    raw_id_fields = ["user"]
+
+
+@admin.register(Department)
+class DepartmentAdmin(admin.ModelAdmin):
+    list_display = ["code", "name", "school"]
+    list_filter = ["school"]
+    search_fields = ["code", "name"]
+
+
+@admin.register(Teacher)
+class TeacherAdmin(admin.ModelAdmin):
+    list_display = ["employee_no", "user", "department", "school"]
+    list_filter = ["school", "department"]
+    search_fields = ["employee_no", "user__username", "user__first_name", "user__last_name"]
+    raw_id_fields = ["user"]
 
 
 @admin.register(Enrolment)

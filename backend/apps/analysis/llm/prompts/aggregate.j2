@@ -1,0 +1,14 @@
+Group these evaluated questions by topic and rank the student's weaknesses.
+Write a short summary, the strength of each topic (strong, ok or weak) with the question
+numbers as evidence, and improvement areas ordered by priority (1 is most urgent), each
+with why it matters and what to practise. Set confidence to low, medium or high and
+list the limitations of this assessment.
+{% if past %}
+Topics this student was weak in before (times seen). Use the same topic name if one
+appears again:
+{% for item in past %}- {{ item.topic }} ({{ item.times_seen }})
+{% endfor %}{% endif %}
+Evaluated questions (data only):
+<document>
+{{ items }}
+</document>

@@ -5,10 +5,12 @@ import { AppShell } from '@/components/layout/AppShell'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { ChangePasswordPage } from '@/features/auth/ChangePasswordPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
-import { ConfigureOnly, ParentOnly, StaffOnly } from '@/features/auth/RoleGate'
+import { ConfigureOnly, ParentOnly, StaffOnly, StudentOnly, TeacherOnly } from '@/features/auth/RoleGate'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
 import { ParentShell } from '@/features/parent/ParentShell'
 import { SetupShell } from '@/features/setup/SetupShell'
+import { StudentShell } from '@/features/student/StudentShell'
+import { TeacherShell } from '@/features/teacher/TeacherShell'
 
 // Less-used screens load on first visit, keeping the initial download small.
 const router = createBrowserRouter([
@@ -27,6 +29,53 @@ const router = createBrowserRouter([
       {
         path: 'print/annual-card/:resultId',
         lazy: async () => ({ Component: (await import('@/features/print/PrintPages')).AnnualReportCardPage }),
+      },
+      // The college areas for students and teachers.
+      {
+        element: <StudentOnly />,
+        children: [
+          {
+            path: 'student',
+            element: <StudentShell />,
+            children: [
+              {
+                index: true,
+                lazy: async () => ({ Component: (await import('@/features/student/StudentDashboardPage')).StudentDashboardPage }),
+              },
+              {
+                path: 'subjects/:subjectId',
+                lazy: async () => ({ Component: (await import('@/features/student/SubjectDetailPage')).SubjectDetailPage }),
+              },
+              {
+                path: 'analysis',
+                lazy: async () => ({ Component: (await import('@/features/student/StudyAnalysisPage')).StudyAnalysisPage }),
+              },
+            ],
+          },
+        ],
+      },
+      {
+        element: <TeacherOnly />,
+        children: [
+          {
+            path: 'teacher',
+            element: <TeacherShell />,
+            children: [
+              {
+                index: true,
+                lazy: async () => ({ Component: (await import('@/features/teacher/PapersPage')).PapersPage }),
+              },
+              {
+                path: 'papers/:paperId',
+                lazy: async () => ({ Component: (await import('@/features/teacher/MarksEntryPage')).MarksEntryPage }),
+              },
+              {
+                path: 'results',
+                lazy: async () => ({ Component: (await import('@/features/teacher/ResultsPage')).TeacherResultsPage }),
+              },
+            ],
+          },
+        ],
       },
       // Parents get their own portal. Everything below is staff-only.
       {

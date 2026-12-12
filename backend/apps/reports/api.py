@@ -9,6 +9,7 @@ from rest_framework.views import APIView
 from apps.academics.api import resolve_term
 from apps.api.permissions import CanConfigureSchool, CanOverride, IsSchoolStaff
 from apps.accounts.constants import Role
+from apps.core.settings_registry import feature_on, load_settings
 from apps.core.tenancy import school_of
 from apps.schools.visibility import own_class_only
 from apps.exams.models import Exam
@@ -19,6 +20,7 @@ from apps.validation.models import Discrepancy, Severity, ValidationRun
 from apps.validation.rules import REGISTRY
 
 from . import services
+from .services import compute
 from .models import AnnualResult, TermResult
 
 
@@ -55,7 +57,11 @@ class ComputeResultsView(APIView):
 
     def post(self, request):
         term = resolve_term(request)
-        count = services.compute_results(school_of(request), term)
+        school = school_of(request)
+        if compute.is_college_term(school):
+            count = compute.compute_results(term.pk, user=request.user)
+        else:
+            count = services.compute_results(school, term)
         return Response({"computed": count})
 
 
@@ -89,6 +95,7 @@ class ResultListView(APIView):
         section = _section_for(request)
         if section:
             results = results.filter(enrolment__section=section)
+        attendance_on = feature_on("attendance", school)
         counts = dict(
             _own_results_only(request, TermResult.objects.filter(school=school, term=term))
             .values("status")
@@ -113,7 +120,7 @@ class ResultListView(APIView):
                         "outcome": r.outcome,
                         "subjects_failed": r.subjects_failed,
                         "attendance_percent": (
-                            str(r.attendance_percent) if r.attendance_percent is not None else None
+                            str(r.attendance_percent) if attendance_on and r.attendance_percent is not None else None
                         ),
                         "status": r.status,
                         "withheld_reason": r.withheld_reason,
@@ -204,7 +211,9 @@ class ReportCardView(APIView):
                 "rank_in_section": rank if result.status != TermResult.Status.WITHHELD else None,
                 "section_size": section_results.count(),
                 "attendance_percent": (
-                    str(result.attendance_percent) if result.attendance_percent is not None else None
+                    str(result.attendance_percent)
+                    if feature_on("attendance", school) and result.attendance_percent is not None
+                    else None
                 ),
                 "remark": result.class_teacher_remark,
                 "status": result.status,
@@ -294,9 +303,11 @@ class AdmitCardView(APIView):
             .select_related("subject", "component")
             .order_by("held_on", "subject__display_order")
         )
-        decisions = {
-            d.enrolment_id: d for d in ExamEligibility.objects.filter(school=school, term=term)
-        }
+        decisions = (
+            {d.enrolment_id: d for d in ExamEligibility.objects.filter(school=school, term=term)}
+            if feature_on("fees", school)
+            else {}
+        )
         cards, blocked = [], []
         for e in (
             Enrolment.objects.filter(
@@ -387,8 +398,8 @@ class DashboardView(APIView):
             .values_list("status", "n")
         )
 
-        return Response(
-            {
+        config = load_settings(school)
+        payload = {
                 "term": {"id": term.pk, "name": term.name, "academic_year": year.name},
                 "students": len(enrolment_ids),
                 "sections": sections.count(),
@@ -427,8 +438,10 @@ class DashboardView(APIView):
                     "withheld": results.get(TermResult.Status.WITHHELD, 0),
                 },
                 "charts": self._charts(school, term, open_findings, own),
-            }
-        )
+        }
+        if not config["feature.fees"]:
+            payload["fees"] = payload["eligibility"] = None
+        return Response(payload)
 
     @staticmethod
     def _charts(school, term, open_findings, own=None):
@@ -524,6 +537,8 @@ class AnnualListView(APIView):
         if promotion:
             results = results.filter(promotion=promotion)
 
+        attendance_on = feature_on("attendance", school)
+
         def grouped(field):
             return dict(all_results.values(field).annotate(n=Count("id")).values_list(field, "n"))
 
@@ -554,7 +569,7 @@ class AnnualListView(APIView):
                         "promotion_label": r.get_promotion_display(),
                         "promotion_note": r.promotion_note,
                         "attendance_percent": (
-                            str(r.attendance_percent) if r.attendance_percent is not None else None
+                            str(r.attendance_percent) if attendance_on and r.attendance_percent is not None else None
                         ),
                         "status": r.status,
                         "withheld_reason": r.withheld_reason,
@@ -646,7 +661,9 @@ class AnnualReportCardView(APIView):
                 ),
                 "section_size": ranked.count(),
                 "attendance_percent": (
-                    str(result.attendance_percent) if result.attendance_percent is not None else None
+                    str(result.attendance_percent)
+                    if feature_on("attendance", school) and result.attendance_percent is not None
+                    else None
                 ),
                 "passing_percent": str(result.exam_scheme.passing_percent),
                 "status": result.status,

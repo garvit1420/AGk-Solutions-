@@ -1,5 +1,7 @@
 """Parent logins, the parent fee portal and the principal's payment feed."""
 
+from django.test import override_settings
+
 from decimal import Decimal
 
 from django.contrib.auth import get_user_model
@@ -26,6 +28,8 @@ PASSWORD = "x-12345678ab"
 NEW_PASSWORD = "A-brand-new-pass-77"
 
 
+# Fees and attendance are switched off for the college model; these test the legacy features.
+@override_settings(FEATURE_FEES=True, FEATURE_ATTENDANCE=True)
 class ParentFixtures(APITestCase):
     """A school with families, fees and parent-login helpers. No tests of its own."""
 

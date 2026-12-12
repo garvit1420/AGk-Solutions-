@@ -29,7 +29,12 @@ import { cn } from '@/lib/utils'
 import type { DashboardData, TeachingOverview } from '@/types/api'
 
 // Reserved status colours: always shown with an icon and a text label.
-const STATUS = { good: '#0ca30c', warning: '#fab219', critical: '#d03b3b', neutral: '#8a8984' }
+const STATUS = {
+  good: 'var(--status-good)',
+  warning: 'var(--status-warn)',
+  critical: 'var(--status-bad)',
+  neutral: 'var(--status-neutral)',
+}
 
 // Same roles the server allows to read fee payments.
 const FEE_ROLES = new Set(['principal', 'admin', 'accountant'])
@@ -48,7 +53,7 @@ export function DashboardPage() {
   })
   const d = dashboard.data
   // Fee money is for the office; a class teacher does not see it.
-  const showFees = FEE_ROLES.has(user.role)
+  const showFees = user.features.fees && FEE_ROLES.has(user.role)
   const firstName = user.full_name.split(' ')[0] || user.username
 
   return (
@@ -80,7 +85,7 @@ export function DashboardPage() {
               sub={`${d.sections} ${d.sections === 1 ? 'section' : 'sections'}`}
               to="/students"
             />
-            {showFees && (
+            {showFees && d.fees && (
             <Kpi
               icon={IndianRupee}
               label="Fees collected"
@@ -118,7 +123,7 @@ export function DashboardPage() {
 
           <Pipeline d={d} />
 
-          {FEE_ROLES.has(user.role) && <PaymentFeed />}
+          {showFees && <PaymentFeed />}
 
           <div className="grid gap-4 lg:grid-cols-5">
             <Card className="lg:col-span-3">
@@ -258,7 +263,7 @@ type StepState = 'done' | 'active' | 'todo'
 
 function Pipeline({ d }: { d: DashboardData }) {
   const user = useCurrentUser()
-  const feesDone = d.eligibility.computed > 0
+  const feesDone = (d.eligibility?.computed ?? 0) > 0
   const uploadDone = d.exams.total > 0 && d.exams.uploaded === d.exams.total
   const checkDone = Boolean(d.validation.last_run) && d.validation.open_blockers === 0
   const published = d.results.published > 0
@@ -266,7 +271,7 @@ function Pipeline({ d }: { d: DashboardData }) {
   const allSteps: { label: string; detail: string; to: string; icon: LucideIcon; done: boolean }[] = [
     {
       label: 'Fees & eligibility',
-      detail: feesDone ? `${d.eligibility.blocked} blocked · ${d.eligibility.overridden} overridden` : 'Not computed',
+      detail: feesDone && d.eligibility ? `${d.eligibility.blocked} blocked · ${d.eligibility.overridden} overridden` : 'Not computed',
       to: '/fees',
       icon: IndianRupee,
       done: feesDone,
@@ -300,7 +305,9 @@ function Pipeline({ d }: { d: DashboardData }) {
     },
   ]
   // The fee step is for the office; teachers see the marks-to-results steps only.
-  const steps = allSteps.filter((step) => step.to !== '/fees' || FEE_ROLES.has(user.role))
+  const steps = allSteps.filter(
+    (step) => step.to !== '/fees' || (user.features.fees && FEE_ROLES.has(user.role)),
+  )
   const firstOpen = steps.findIndex((s) => !s.done)
 
   return (

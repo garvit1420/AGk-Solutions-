@@ -1,4 +1,4 @@
-"""End-to-end tests of the discrepancy engine against the seeded demo school."""
+"""End-to-end tests of the discrepancy engine against the seeded demo college."""
 
 import io
 import json
@@ -15,6 +15,8 @@ from apps.exams.services import record_entry
 from apps.reports.services import PublishBlocked, compute_results, publish_results
 from apps.schools.models import School
 from apps.validation.engine import run_validation
+from apps.validation.rules import enabled_rules
+from apps.core.settings_registry import DEFAULT_RULES, load_settings
 from apps.validation.models import Discrepancy
 
 MEDIA = Path(tempfile.mkdtemp(prefix="agk-test-media-"))
@@ -26,7 +28,7 @@ class EngineAgainstSeedTests(TestCase):
     def setUpTestData(cls):
         call_command("seed_demo", per_section=15, seed=7, stdout=io.StringIO())
         cls.school = School.objects.get(code="sunrise")
-        cls.term = Term.objects.get(school=cls.school, name="Term 1")
+        cls.term = Term.objects.get(school=cls.school)
         cls.principal = User.objects.get(username="sunrise.principal")
         manifest = MEDIA / "demo" / f"planted-sunrise-term{cls.term.pk}.json"
         cls.planted = {p["fingerprint"]: p for p in json.loads(manifest.read_text())}
@@ -49,7 +51,9 @@ class EngineAgainstSeedTests(TestCase):
         self.assertEqual(set(self.planted) - found, set(), "planted errors the engine missed")
         self.assertEqual(found - set(self.planted), set(), "findings that were not planted")
         rules = {p["rule"] for p in self.planted.values()}
-        self.assertGreaterEqual(len(rules), 14, "every rule should have at least one planted case")
+        self.assertEqual(rules, set(DEFAULT_RULES), "every active rule should have a planted case")
+        self.assertEqual(len(rules), 8)
+        self.assertEqual(len(self.planted), 27)
 
     def test_rerunning_does_not_duplicate_findings(self):
         run_validation(self.school, self.term)
@@ -78,7 +82,7 @@ class EngineAgainstSeedTests(TestCase):
 
     def test_wrongly_closed_finding_reopens_on_rerun(self):
         run_validation(self.school, self.term)
-        d = Discrepancy.objects.filter(school=self.school, rule_code="R07").first()
+        d = Discrepancy.objects.filter(school=self.school, rule_code="R04").first()
         Discrepancy.objects.filter(pk=d.pk).update(
             status=Discrepancy.Status.RESOLVED, resolution_note="Marked fixed without fixing."
         )
@@ -92,15 +96,18 @@ class EngineAgainstSeedTests(TestCase):
         with self.assertRaises(PublishBlocked):
             publish_results(self.school, self.term, self.principal)
 
-    def test_ineligible_students_results_are_withheld(self):
-        compute_results(self.school, self.term)
-        from apps.fees.models import ExamEligibility
-        from apps.reports.models import TermResult
-
-        blocked = ExamEligibility.objects.filter(
-            school=self.school, term=self.term, decision="blocked", overridden_by__isnull=True
-        ).values_list("enrolment_id", flat=True)
-        statuses = set(
-            TermResult.objects.filter(enrolment_id__in=blocked).values_list("status", flat=True)
+    def test_a_missing_mark_is_information_not_a_blocker(self):
+        run_validation(self.school, self.term)
+        severities = set(
+            Discrepancy.objects.filter(school=self.school, rule_code="R02").values_list(
+                "severity", flat=True
+            )
         )
-        self.assertEqual(statuses, {TermResult.Status.WITHHELD})
+        self.assertEqual(severities, {"info"})
+
+    def test_attendance_and_fee_rules_are_off_by_default_and_return_when_switched_on(self):
+        off = {r.code for r in enabled_rules(load_settings(self.school))}
+        self.assertFalse(off & {"R03", "R07", "R08", "R09", "R10", "R16"})
+        with self.settings(FEATURE_ATTENDANCE=True, FEATURE_FEES=True):
+            on = {r.code for r in enabled_rules(load_settings(self.school))}
+        self.assertEqual(len(on), 14)

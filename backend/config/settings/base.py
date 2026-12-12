@@ -44,6 +44,7 @@ LOCAL_APPS = [
     "apps.validation",
     "apps.reports",
     "apps.audit",
+    "apps.analysis",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -218,6 +219,29 @@ REST_FRAMEWORK = {
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
     "EXCEPTION_HANDLER": "apps.api.exceptions.exception_handler",
 }
+
+
+# --- Feature flags ------------------------------------------------------------
+# Fees/payments and attendance are out of scope for the college model. Their
+# code and tables stay, but their endpoints answer 404 and their discrepancy
+# rules do not run unless switched back on here (or per school in the
+# settings registry: feature.fees / feature.attendance).
+
+FEATURE_FEES = env.bool("FEATURE_FEES", default=False)
+FEATURE_ATTENDANCE = env.bool("FEATURE_ATTENDANCE", default=False)
+
+
+# --- AI study analysis ----------------------------------------------------------
+# Which provider and model run is a school setting (ai.provider, ai.model). The
+# key and endpoint are secrets and so come only from the environment.
+
+AI_API_KEY = env("AI_API_KEY", default="")
+AI_BASE_URL = env("AI_BASE_URL", default="")
+# "thread": the upload returns at once and a background worker runs the pipeline.
+# "sync": the pipeline runs inside the request (tests use this).
+ANALYSIS_MODE = env("ANALYSIS_MODE", default="thread")
+# Uploaded papers are private: kept outside MEDIA_ROOT, never served by any URL.
+PRIVATE_MEDIA_ROOT = Path(env("PRIVATE_MEDIA_ROOT", default=BASE_DIR / "private_media"))
 
 
 # --- Fee payments ---------------------------------------------------------

@@ -31,8 +31,8 @@ class GradeBandInline(admin.TabularInline):
 
 @admin.register(Subject)
 class SubjectAdmin(admin.ModelAdmin):
-    list_display = ["name", "code", "class_level", "kind", "is_optional", "is_active"]
-    list_filter = ["school", "class_level", "kind", "is_active"]
+    list_display = ["name", "code", "department", "class_level", "kind", "is_optional", "is_active"]
+    list_filter = ["school", "department", "class_level", "kind", "is_active"]
     search_fields = ["name", "code"]
 
 
@@ -49,6 +49,15 @@ class TermAdmin(admin.ModelAdmin):
     list_display = ["name", "exam_scheme", "sequence", "weight_percent"]
     list_filter = ["school", "exam_scheme"]
     inlines = [ComponentInline]
+    actions = ["compute_college_results"]
+
+    @admin.action(description="Compute college results, ranks and feedback")
+    def compute_college_results(self, request, queryset):
+        from apps.reports.services.compute import compute_results
+
+        for term in queryset:
+            count = compute_results(term.pk, user=request.user)
+            self.message_user(request, f"{term.name}: computed {count} results.")
 
 
 @admin.register(GradeScale)

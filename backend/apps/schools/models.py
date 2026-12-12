@@ -164,6 +164,40 @@ class Section(TenantModel):
         return f"{self.class_level} - {self.name}"
 
 
+class Department(TenantModel):
+    """An academic department of the college, e.g. CSE. Students and subjects belong to one."""
+
+    code = models.CharField(max_length=10, help_text="Short code, e.g. CSE.")
+    name = models.CharField(max_length=120)
+
+    class Meta:
+        ordering = ["code"]
+        constraints = [
+            models.UniqueConstraint(fields=["school", "code"], name="unique_department_code_per_school")
+        ]
+
+    def __str__(self):
+        return f"{self.code} - {self.name}"
+
+
+class Teacher(TenantModel):
+    """A teacher's college record, one per login with the ``teacher`` role.
+
+    Which papers they may mark is decided by ``TeacherAssignment`` rows, which
+    exist before any mark does.
+    """
+
+    user = models.OneToOneField("accounts.User", on_delete=models.CASCADE, related_name="teacher")
+    department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name="teachers")
+    employee_no = models.CharField(max_length=30, unique=True)
+
+    class Meta:
+        ordering = ["employee_no"]
+
+    def __str__(self):
+        return f"{self.user.get_full_name() or self.user.username} ({self.employee_no})"
+
+
 class Student(TenantModel):
     """A child's permanent record, independent of any one academic year."""
 
@@ -188,6 +222,22 @@ class Student(TenantModel):
 
     is_active = models.BooleanField(default=True, help_text="Unset when the student leaves.")
 
+    # --- College model -----------------------------------------------------
+    user = models.OneToOneField(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="student",
+        help_text="The student's own login, if any.",
+    )
+    department = models.ForeignKey(
+        Department, on_delete=models.PROTECT, null=True, blank=True, related_name="students"
+    )
+    semester = models.PositiveSmallIntegerField(
+        null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(12)]
+    )
+
     class Meta:
         ordering = ["first_name", "last_name", "id"]
         constraints = [
@@ -196,7 +246,10 @@ class Student(TenantModel):
                 name="unique_admission_number_per_school",
             )
         ]
-        indexes = [models.Index(fields=["school", "is_active"])]
+        indexes = [
+            models.Index(fields=["school", "is_active"]),
+            models.Index(fields=["department", "semester"], name="student_dept_semester_idx"),
+        ]
 
     def __str__(self):
         return f"{self.full_name} ({self.admission_number})"

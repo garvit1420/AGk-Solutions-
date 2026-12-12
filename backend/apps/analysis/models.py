@@ -1,0 +1,129 @@
+"""AI study analysis: a student's question paper and answer sheet, read by a
+multimodal model, turned into a list of what to improve.
+
+Nothing here writes to marks or results. The estimate is advice to the student,
+never a mark.
+"""
+
+from django.db import models
+
+from apps.core.models import TenantModel
+
+
+class StudyAnalysis(TenantModel):
+    class Status(models.TextChoices):
+        QUEUED = "queued", "Queued"
+        RUNNING = "running", "Running"
+        DONE = "done", "Done"
+        FAILED = "failed", "Failed"
+        CANCELLED = "cancelled", "Cancelled"
+
+    FINISHED = (Status.DONE, Status.FAILED, Status.CANCELLED)
+
+    student = models.ForeignKey(
+        "schools.Student", on_delete=models.CASCADE, related_name="study_analyses"
+    )
+    subject = models.ForeignKey(
+        "academics.Subject", on_delete=models.CASCADE, related_name="study_analyses"
+    )
+    paper = models.ForeignKey(
+        "exams.Exam", on_delete=models.SET_NULL, null=True, blank=True, related_name="study_analyses"
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.QUEUED)
+    step = models.CharField(max_length=40, blank=True)
+    error = models.CharField(max_length=300, blank=True)
+    provider = models.CharField(max_length=40, blank=True)
+    model = models.CharField(max_length=80, blank=True)
+    llm_calls = models.PositiveSmallIntegerField(default=0)
+    cancel_requested = models.BooleanField(default=False)
+    result_json = models.JSONField(null=True, blank=True)
+    started_at = models.DateTimeField(null=True, blank=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name_plural = "study analyses"
+        indexes = [
+            models.Index(fields=["student", "-created_at"], name="analysis_student_created_idx"),
+        ]
+
+    def __str__(self):
+        return f"Analysis {self.pk} ({self.status})"
+
+    @property
+    def is_finished(self):
+        return self.status in self.FINISHED
+
+
+class StudyUpload(TenantModel):
+    class Kind(models.TextChoices):
+        QUESTION_PAPER = "question_paper", "Question paper"
+        ANSWER_SHEET = "answer_sheet", "Answer sheet"
+
+    analysis = models.ForeignKey(StudyAnalysis, on_delete=models.CASCADE, related_name="uploads")
+    kind = models.CharField(max_length=20, choices=Kind.choices)
+    sequence = models.PositiveSmallIntegerField(default=1)
+    # Relative to settings.PRIVATE_MEDIA_ROOT, which no URL serves.
+    stored_path = models.CharField(max_length=255, blank=True)
+    original_name = models.CharField(max_length=255)
+    mime = models.CharField(max_length=40)
+    size_bytes = models.PositiveIntegerField()
+    pages = models.PositiveSmallIntegerField(default=1)
+    deleted_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["analysis", "kind", "sequence"]
+
+    def __str__(self):
+        return f"{self.get_kind_display()}: {self.original_name}"
+
+
+class StudyAnalysisStep(TenantModel):
+    """One stage of one run, so the student can watch it progress."""
+
+    class Status(models.TextChoices):
+        RUNNING = "running", "Running"
+        DONE = "done", "Done"
+        FAILED = "failed", "Failed"
+
+    analysis = models.ForeignKey(StudyAnalysis, on_delete=models.CASCADE, related_name="steps")
+    seq = models.PositiveSmallIntegerField()
+    name = models.CharField(max_length=40)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.RUNNING)
+    detail = models.JSONField(null=True, blank=True)
+    started_at = models.DateTimeField(auto_now_add=True)
+    finished_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["analysis", "seq"]
+        constraints = [
+            models.UniqueConstraint(fields=["analysis", "seq"], name="one_step_per_seq")
+        ]
+
+    def __str__(self):
+        return f"{self.analysis_id}#{self.seq} {self.name} ({self.status})"
+
+
+class StudentWeakness(TenantModel):
+    """Long-term memory: a topic this student has been weak in before."""
+
+    student = models.ForeignKey(
+        "schools.Student", on_delete=models.CASCADE, related_name="weaknesses"
+    )
+    subject = models.ForeignKey(
+        "academics.Subject", on_delete=models.CASCADE, related_name="student_weaknesses"
+    )
+    topic = models.CharField(max_length=120)
+    times_seen = models.PositiveIntegerField(default=1)
+    last_seen_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ["-times_seen", "topic"]
+        constraints = [
+            models.UniqueConstraint(
+                fields=["student", "subject", "topic"], name="one_weakness_per_topic"
+            )
+        ]
+
+    def __str__(self):
+        return f"{self.topic} x{self.times_seen}"

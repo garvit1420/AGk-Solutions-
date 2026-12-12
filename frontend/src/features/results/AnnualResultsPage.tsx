@@ -139,10 +139,12 @@ export function AnnualResultsPage() {
               <div className="text-2xl font-semibold tabular-nums">{counts.promotion[p] ?? 0}</div>
             </button>
           ))}
-          <div className="rounded-xl border bg-card px-4 py-3">
-            <div className="text-xs text-muted-foreground">Withheld (fees)</div>
-            <div className="text-2xl font-semibold tabular-nums">{counts.status.withheld ?? 0}</div>
-          </div>
+          {user.features.fees && (
+            <div className="rounded-xl border bg-card px-4 py-3">
+              <div className="text-xs text-muted-foreground">Withheld (fees)</div>
+              <div className="text-2xl font-semibold tabular-nums">{counts.status.withheld ?? 0}</div>
+            </div>
+          )}
         </div>
       )}
 

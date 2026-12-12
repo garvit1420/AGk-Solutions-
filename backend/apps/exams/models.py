@@ -203,6 +203,33 @@ class MarkEntry(TenantModel):
                 )
 
 
+class MarkRevision(TenantModel):
+    """One change to an existing mark, with who changed it and why.
+
+    Written in the same transaction as the change itself, so the history and
+    the current value can never disagree.
+    """
+
+    mark = models.ForeignKey(MarkEntry, on_delete=models.CASCADE, related_name="revisions")
+    old_marks = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    new_marks = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    changed_by = models.ForeignKey(
+        "accounts.User",
+        on_delete=models.SET_NULL,
+        null=True,
+        blank=True,
+        related_name="mark_revisions",
+    )
+    reason = models.CharField(max_length=200)
+    changed_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["-changed_at", "-id"]
+
+    def __str__(self):
+        return f"Mark {self.mark_id}: {self.old_marks} -> {self.new_marks}"
+
+
 class DailyAttendance(TenantModel):
     """Monthly attendance totals, as schools actually keep them.
 

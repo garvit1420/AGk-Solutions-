@@ -2,7 +2,8 @@ import { KeyRound, LogOut } from 'lucide-react'
 import { Link, Outlet, useNavigate } from 'react-router'
 
 import { Logo } from '@/components/Logo'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { useCurrentUser } from '@/features/auth/currentUser'
 import { useLogout } from '@/features/auth/session'
 
