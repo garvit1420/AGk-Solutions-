@@ -24,6 +24,8 @@ from rest_framework.views import APIView
 
 from apps.accounts.constants import Role
 from apps.audit.models import AuditLog
+from apps.core.models import SchoolSetting
+from apps.core.settings_registry import load_settings
 from apps.core.tenancy import school_of
 from apps.schools.models import Section
 
@@ -35,7 +37,14 @@ def _client_ip(request):
     return request.META.get("REMOTE_ADDR")
 
 
+def _college_name(school):
+    """The UI label: the college.display_name setting when one is saved."""
+    saved = SchoolSetting.objects.filter(school=school, key="college.display_name")
+    return saved.values_list("value", flat=True).first() or school.name
+
+
 def _serialise_user(user, school):
+    config = load_settings(school)
     return {
         "id": user.pk,
         "username": user.username,
@@ -44,6 +53,7 @@ def _serialise_user(user, school):
         "role_label": user.get_role_display(),
         "must_change_password": user.must_change_password,
         "is_superuser": user.is_superuser,
+        "features": {"fees": config["feature.fees"], "attendance": config["feature.attendance"]},
         "class_sections": [
             {"id": s.pk, "label": str(s)}
             for s in Section.objects.filter(school=school, class_teacher=user)
@@ -55,7 +65,7 @@ def _serialise_user(user, school):
         "school": (
             {
                 "id": school.pk,
-                "name": school.name,
+                "name": _college_name(school),
                 "code": school.code,
                 "board": school.board,
             }

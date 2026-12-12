@@ -44,3 +44,30 @@ class TenantModel(TimeStampedModel):
 
     class Meta:
         abstract = True
+
+
+class SchoolSetting(models.Model):
+    """One overridden value from :mod:`apps.core.settings_registry`.
+
+    A key with no row uses the registry default, so a fresh install behaves
+    exactly like the old hard-coded constants.
+    """
+
+    school = models.ForeignKey(
+        "schools.School", on_delete=models.CASCADE, related_name="settings_values"
+    )
+    key = models.CharField(max_length=80)
+    value = models.JSONField()
+    updated_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ["key"]
+        constraints = [
+            models.UniqueConstraint(fields=["school", "key"], name="unique_setting_per_school")
+        ]
+
+    def __str__(self):
+        return f"{self.key}={self.value!r}"

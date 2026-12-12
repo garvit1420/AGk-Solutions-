@@ -3,7 +3,7 @@
 from datetime import date
 from decimal import Decimal
 
-from django.test import TestCase
+from django.test import TestCase, override_settings
 
 from apps.academics.models import (
     AssessmentComponent,
@@ -152,6 +152,7 @@ class AnnualComputationTests(TestCase):
         after = AnnualResult.objects.get(enrolment=self.enrolment)
         self.assertEqual((after.pk, after.percent), (before.pk, before.percent))
 
+    @override_settings(FEATURE_FEES=True)
     def test_student_barred_for_fees_is_incomplete_not_failed(self):
         from apps.fees.models import ExamEligibility
 

@@ -1,0 +1,314 @@
+"""Question paper + answer sheet -> a structured list of what to improve.
+
+Stages: render, extract_questions, extract_answers, evaluate, aggregate. Each
+writes a ``StudyAnalysisStep`` row. Before every model call the run checks for
+cancellation, its time limit and its call limit.
+
+Privacy: prompts carry the subject name and the documents, never the student's
+name, roll number or department. Nothing here writes marks or results.
+"""
+
+import json
+import logging
+import re
+from contextlib import contextmanager
+from pathlib import Path
+from time import monotonic
+
+from django.db import transaction
+from django.db.models import F
+from django.utils import timezone
+from jinja2 import Environment, FileSystemLoader, StrictUndefined
+from pydantic import ValidationError
+
+from apps.audit.models import AuditLog
+from apps.core.settings_registry import load_settings
+
+from . import files, render
+from .llm import provider as providers
+from .models import StudentWeakness, StudyAnalysis, StudyAnalysisStep
+from .schemas import AggregateOut, AnswersOut, EvaluationOut, QuestionsOut
+
+logger = logging.getLogger(__name__)
+
+TEMPLATES = Environment(
+    loader=FileSystemLoader(Path(__file__).parent / "llm" / "prompts"),
+    undefined=StrictUndefined,
+    autoescape=False,  # plain-text prompts, not HTML
+)
+ATTEMPTS = 3  # the first try plus two retries
+MAX_TEXT = 20000
+ESTIMATE_NOTICE = "Marks are estimates, not the teacher's marks."
+
+
+class Cancelled(Exception):
+    pass
+
+
+class Gone(Exception):
+    """The student deleted the analysis while it was running."""
+
+
+class Failed(Exception):
+    """A message that is safe to show to the student."""
+
+
+class Run:
+    def __init__(self, analysis, config):
+        self.analysis = analysis
+        self.config = config
+        self.deadline = monotonic() + config["analysis.run_timeout_s"]
+        self.calls = 0
+        self.seq = 0
+        self.provider = None
+        self.system = TEMPLATES.get_template("system.j2").render(subject=analysis.subject.name)
+
+    def update(self, **values):
+        """Writes by query, so a deleted row is never recreated."""
+        values["updated_at"] = timezone.now()
+        if not StudyAnalysis.objects.filter(pk=self.analysis.pk).update(**values):
+            raise Gone
+
+    def check(self):
+        row = StudyAnalysis.objects.filter(pk=self.analysis.pk).values("cancel_requested").first()
+        if row is None:
+            raise Gone
+        if row["cancel_requested"]:
+            raise Cancelled
+        if monotonic() >= self.deadline:
+            raise Failed("The analysis ran out of time.")
+
+    @contextmanager
+    def step(self, name):
+        self.check()
+        self.seq += 1
+        self.update(step=name)
+        row = StudyAnalysisStep.objects.create(
+            school_id=self.analysis.school_id, analysis_id=self.analysis.pk, seq=self.seq, name=name
+        )
+        detail = {}
+        try:
+            yield detail
+        except BaseException:
+            StudyAnalysisStep.objects.filter(pk=row.pk).update(
+                status=StudyAnalysisStep.Status.FAILED, detail=detail or None, finished_at=timezone.now()
+            )
+            raise
+        StudyAnalysisStep.objects.filter(pk=row.pk).update(
+            status=StudyAnalysisStep.Status.DONE, detail=detail or None, finished_at=timezone.now()
+        )
+
+    def ask(self, template, schema, images=(), **context):
+        """One validated reply, retrying twice with the error appended."""
+        prompt = TEMPLATES.get_template(template).render(**context)
+        error = ""
+        for _ in range(ATTEMPTS):
+            self.check()
+            if self.calls >= self.config["analysis.max_llm_calls"]:
+                raise Failed("The analysis reached its limit of model calls.")
+            self.calls += 1
+            self.update(llm_calls=self.calls)
+            user = prompt
+            if error:
+                user += f"\n\nYour previous reply was rejected: {error}\nReply again with valid JSON only."
+            try:
+                reply = self.provider.generate_json(
+                    self.system,
+                    user,
+                    list(images),
+                    schema.model_json_schema(),
+                    timeout=max(1, min(120, self.deadline - monotonic())),
+                )
+                return schema.model_validate(reply)
+            except providers.BadJSON as exc:
+                error = str(exc)
+            except ValidationError as exc:
+                error = "; ".join(
+                    f"{'.'.join(map(str, e['loc']))}: {e['msg']}" for e in exc.errors()[:5]
+                )
+        raise Failed(f"The model's reply was not usable after {ATTEMPTS} tries: {error}"[:300])
+
+
+def _norm(text):
+    return re.sub(r"\s+", " ", text).strip().lower()
+
+
+def _question_key(number):
+    return re.sub(r"[^a-z0-9]", "", number.lower().removeprefix("q"))
+
+
+def _load_pages(run, detail):
+    pages = {"question_paper": ([], []), "answer_sheet": ([], [])}
+    for upload in run.analysis.uploads.order_by("kind", "sequence"):
+        images, text = render.to_images(files.read(upload), upload.mime)
+        pages[upload.kind][0].extend(images)
+        if text:
+            pages[upload.kind][1].append(text)
+    for kind, (images, _) in pages.items():
+        detail[f"{kind}_pages"] = len(images)
+    return {k: (images, "\n\n".join(text)[:MAX_TEXT]) for k, (images, text) in pages.items()}
+
+
+def _merge(questions, evaluations):
+    """One row per extracted question, in paper order, whatever the model returned."""
+    by_key = {_question_key(e.no): e for e in evaluations}
+    rows = []
+    for q in questions:
+        evaluation = by_key.get(_question_key(q.no))
+        if evaluation is None:
+            rows.append(
+                {"no": q.no, "topic": q.topic, "max_marks": q.max_marks, "est_marks": None,
+                 "verdict": "unanswered", "issue": "This question could not be assessed.", "fix": ""}
+            )
+            continue
+        estimate = evaluation.est_marks
+        if estimate is not None and q.max_marks is not None:
+            estimate = min(estimate, q.max_marks)
+        rows.append(
+            {"no": q.no, "topic": q.topic, "max_marks": q.max_marks, "est_marks": estimate,
+             "verdict": evaluation.verdict, "issue": evaluation.issue, "fix": evaluation.fix}
+        )
+    return rows
+
+
+def _execute(run):
+    analysis = run.analysis
+    with run.step("render") as detail:
+        pages = _load_pages(run, detail)
+
+    with run.step("extract_questions") as detail:
+        images, text = pages["question_paper"]
+        questions = run.ask("extract_questions.j2", QuestionsOut, images, text=text).questions
+        detail["questions"] = len(questions)
+
+    with run.step("extract_answers") as detail:
+        images, text = pages["answer_sheet"]
+        answers = run.ask(
+            "extract_answers.j2", AnswersOut, images, text=text, numbers=[q.no for q in questions]
+        ).answers
+        detail["answered"] = sum(a.answered for a in answers)
+
+    with run.step("evaluate") as detail:
+        by_key = {_question_key(a.no): a for a in answers}
+        items = []
+        for q in questions:
+            answer = by_key.get(_question_key(q.no))
+            items.append(
+                {"no": q.no, "topic": q.topic, "question": q.text, "max_marks": q.max_marks,
+                 "answered": bool(answer and answer.answered),
+                 "answer": answer.answer_text if answer else ""}
+            )
+        evaluations = run.ask(
+            "evaluate.j2", EvaluationOut, items=json.dumps(items, ensure_ascii=False)
+        ).questions
+        rows = _merge(questions, evaluations)
+        detail["evaluated"] = len(rows)
+
+    with run.step("aggregate") as detail:
+        past = list(
+            StudentWeakness.objects.filter(
+                student_id=analysis.student_id, subject_id=analysis.subject_id
+            ).order_by("-times_seen", "topic")[:20]
+        )
+        aggregate = run.ask(
+            "aggregate.j2", AggregateOut,
+            items=json.dumps(rows, ensure_ascii=False),
+            past=[{"topic": w.topic, "times_seen": w.times_seen} for w in past],
+        )
+        # "Seen before" is a fact from our table, so the model's flag is ignored.
+        seen = {_norm(w.topic) for w in past}
+        areas = sorted(aggregate.improvement_areas, key=lambda a: a.priority)
+        for area in areas:
+            area.repeated = _norm(area.topic) in seen
+        limitations = [x for x in aggregate.limitations if x != ESTIMATE_NOTICE]
+        result = {
+            "summary": aggregate.summary,
+            "questions": rows,
+            "topics": [t.model_dump() for t in aggregate.topics],
+            "improvement_areas": [a.model_dump() for a in areas],
+            "confidence": aggregate.confidence,
+            "limitations": [ESTIMATE_NOTICE, *limitations],
+        }
+        detail["improvement_areas"] = len(areas)
+    return result, areas
+
+
+@transaction.atomic
+def _save(run, result, areas):
+    run.check()
+    run.update(
+        status=StudyAnalysis.Status.DONE, step="", result_json=result, finished_at=timezone.now()
+    )
+    analysis = run.analysis
+    now = timezone.now()
+    known = {
+        _norm(w.topic): w
+        for w in StudentWeakness.objects.filter(
+            student_id=analysis.student_id, subject_id=analysis.subject_id
+        )
+    }
+    for topic in {_norm(a.topic): a.topic.strip()[:120] for a in areas}.items():
+        key, name = topic
+        if key in known:
+            StudentWeakness.objects.filter(pk=known[key].pk).update(
+                times_seen=F("times_seen") + 1, last_seen_at=now, updated_at=now
+            )
+        else:
+            StudentWeakness.objects.create(
+                school_id=analysis.school_id, student_id=analysis.student_id,
+                subject_id=analysis.subject_id, topic=name, last_seen_at=now,
+            )
+
+
+def audit(analysis, status, actor=None):
+    """Who ran what with which model. Never the content."""
+    AuditLog.objects.create(
+        school_id=analysis.school_id,
+        actor=actor,
+        action=AuditLog.Action.ANALYSIS_RUN,
+        summary=f"Study analysis {analysis.pk}: {status}",
+        target_model="analysis.StudyAnalysis",
+        target_id=str(analysis.pk),
+        after={
+            "student_id": analysis.student_id,
+            "subject_id": analysis.subject_id,
+            "provider": analysis.provider,
+            "model": analysis.model,
+            "status": status,
+        },
+    )
+
+
+def run_analysis(analysis_id):
+    analysis = (
+        StudyAnalysis.objects.select_related("school", "subject", "student__user")
+        .filter(pk=analysis_id, status=StudyAnalysis.Status.QUEUED)
+        .first()
+    )
+    if analysis is None:
+        return
+    config = load_settings(analysis.school)
+    run = Run(analysis, config)
+    status, error = StudyAnalysis.Status.DONE, ""
+    try:
+        run.update(status=StudyAnalysis.Status.RUNNING, started_at=timezone.now())
+        run.provider = providers.get_provider(config)
+        _save(run, *_execute(run))
+    except Gone:
+        return
+    except Cancelled:
+        status = StudyAnalysis.Status.CANCELLED
+    except (Failed, providers.ProviderError, providers.BadJSON) as exc:
+        status, error = StudyAnalysis.Status.FAILED, str(exc)[:300]
+    except Exception:
+        logger.exception("Study analysis %s crashed", analysis_id)
+        status, error = StudyAnalysis.Status.FAILED, "Something went wrong while reading the files."
+    finally:
+        if not config["analysis.keep_files"]:
+            files.delete_files(analysis.uploads.all())
+
+    if status != StudyAnalysis.Status.DONE:
+        StudyAnalysis.objects.filter(pk=analysis_id).update(
+            status=status, error=error, finished_at=timezone.now(), updated_at=timezone.now()
+        )
+    audit(analysis, status, analysis.student.user)

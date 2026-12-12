@@ -18,5 +18,10 @@ openpyxl==3.1.5
 # Image fields (school logos)
 Pillow==12.3.0
 
+# AI study analysis: PDF pages to images, reply validation, prompt templates
+pymupdf==2.2
+pydantic==2.14.4
+Jinja2==3.1.6
+
 # Static files in production
 whitenoise==6.12.0

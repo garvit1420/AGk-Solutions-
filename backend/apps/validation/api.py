@@ -15,12 +15,13 @@ from apps.accounts.constants import CONFIGURATION_ROLES
 from apps.api.pagination import DefaultPagination
 from apps.api.permissions import CanResolveDiscrepancies, IsSchoolStaff
 from apps.audit.models import AuditLog
+from apps.core.settings_registry import load_settings
 from apps.core.tenancy import school_of
 from apps.schools.visibility import own_class_only
 
 from .engine import run_validation
 from .models import Discrepancy, Severity, ValidationRun
-from .rules import REGISTRY
+from .rules import REGISTRY, enabled_rules
 
 
 def demo_manifest_path(school, term):
@@ -50,7 +51,7 @@ class RuleListView(APIView):
         return Response(
             [
                 {"code": r.code, "title": r.title, "severity": r.severity, "category": r.category}
-                for r in REGISTRY.values()
+                for r in enabled_rules(load_settings(school_of(request)))
             ]
         )
 
@@ -208,7 +209,12 @@ class CloseDiscrepancyView(APIView):
     permission_classes = [CanResolveDiscrepancies]
 
     def post(self, request, pk):
-        discrepancy = get_object_or_404(Discrepancy, pk=pk, school=school_of(request))
+        school = school_of(request)
+        findings = Discrepancy.objects.filter(school=school)
+        own = own_class_only(school, request.user)
+        if own is not None:
+            findings = findings.filter(section_id__in=own)
+        discrepancy = get_object_or_404(findings, pk=pk)
         serializer = CloseDiscrepancySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         action = serializer.validated_data["action"]

@@ -61,6 +61,27 @@ class TermResult(TenantModel):
     )
     published_at = models.DateTimeField(null=True, blank=True)
 
+    # --- College statistics, written by reports.services.compute -------------
+    missing_papers = models.PositiveSmallIntegerField(default=0)
+    dept_rank = models.PositiveIntegerField(null=True, blank=True)
+    dept_size = models.PositiveIntegerField(null=True, blank=True)
+    college_rank = models.PositiveIntegerField(null=True, blank=True)
+    college_size = models.PositiveIntegerField(null=True, blank=True)
+    percentile = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    mean = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    std_dev = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    variance = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    z_score = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    topper_marks = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    topper_max = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
+    topper_percentage = models.DecimalField(max_digits=5, decimal_places=2, null=True, blank=True)
+    feedback = models.CharField(max_length=1500, blank=True)
+    feedback_edited = models.BooleanField(default=False)
+    stale = models.BooleanField(
+        default=False, help_text="A mark changed after this was computed; recompute to refresh."
+    )
+    computed_at = models.DateTimeField(null=True, blank=True)
+
     class Meta:
         ordering = ["enrolment__section", "enrolment__roll_number"]
         constraints = [
@@ -69,7 +90,10 @@ class TermResult(TenantModel):
                 name="one_term_result_per_student_per_term",
             )
         ]
-        indexes = [models.Index(fields=["school", "term", "status"])]
+        indexes = [
+            models.Index(fields=["school", "term", "status"]),
+            models.Index(fields=["term", "-percent"], name="result_term_percent_idx"),
+        ]
 
     def __str__(self):
         return f"{self.enrolment.student.full_name} - {self.term.name}: {self.percent}%"

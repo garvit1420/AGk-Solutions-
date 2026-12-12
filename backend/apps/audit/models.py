@@ -30,6 +30,10 @@ class AuditLog(TenantModel):
         CLASS_RELEASED = "class_released", "Teacher Class Released"
         SCHOOL_SETUP = "school_setup", "School Setup Changed"
         REMARK_CHANGED = "remark_changed", "Report Card Remark Changed"
+        SETTING_CHANGED = "setting_changed", "Setting Changed"
+        FEEDBACK_EDITED = "feedback_edited", "Result Feedback Edited"
+        RESULTS_COMPUTED = "results_computed", "Results Computed"
+        ANALYSIS_RUN = "analysis_run", "Study Analysis Run"
 
     actor = models.ForeignKey(
         "accounts.User",

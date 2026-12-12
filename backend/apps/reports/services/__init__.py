@@ -9,12 +9,13 @@ from django.utils import timezone
 
 from apps.academics.models import Subject
 from apps.audit.models import AuditLog
+from apps.core.settings_registry import feature_on
 from apps.exams.models import DailyAttendance, Exam, MarkEntry
 from apps.fees.models import ExamEligibility
 from apps.fees.services import scheme_enrolments
-from apps.validation.engine import open_blocker_count
+from apps.validation.engine import open_blocker_count, run_validation
 
-from .models import AnnualResult, AnnualSubjectResult, SubjectResult, TermResult
+from ..models import AnnualResult, AnnualSubjectResult, SubjectResult, TermResult
 
 TWO_PLACES = Decimal("0.01")
 
@@ -30,6 +31,8 @@ def _percent(obtained, maximum):
 
 
 def attendance_percent_by_enrolment(school, enrolment_ids):
+    if not feature_on("attendance", school):
+        return {}
     rows = (
         DailyAttendance.objects.filter(school=school, enrolment_id__in=enrolment_ids)
         .values("enrolment_id")
@@ -85,9 +88,11 @@ def compute_results(school, term, section=None):
         (m.exam_id, m.enrolment_id): m
         for m in MarkEntry.objects.filter(school=school, exam_id__in=exams.values())
     }
-    eligibility = {
-        d.enrolment_id: d for d in ExamEligibility.objects.filter(school=school, term=term)
-    }
+    eligibility = (
+        {d.enrolment_id: d for d in ExamEligibility.objects.filter(school=school, term=term)}
+        if feature_on("fees", school)
+        else {}
+    )
     attendance = attendance_percent_by_enrolment(school, [e.id for e in enrolments])
 
     remarks = dict(
@@ -202,9 +207,18 @@ def compute_results(school, term, section=None):
     return len(term_results)
 
 
-@transaction.atomic
 def publish_results(school, term, user):
-    """Publishes every draft result for the term, if no blocker is open."""
+    """Re-checks the marks, then publishes the term's drafts if nothing blocks.
+
+    The check is its own transaction, so what it finds stays recorded even when
+    publishing is then refused.
+    """
+    run_validation(school, term, user)
+    return _publish(school, term, user)
+
+
+@transaction.atomic
+def _publish(school, term, user):
     blockers = open_blocker_count(school, term)
     if blockers:
         raise PublishBlocked(

@@ -6,6 +6,11 @@
 *.pem
 *.key
 
+# Databases, including renamed backups
+*.sqlite3
+*.sqlite3.*
+*.sqlite3-journal
+
 # Editors / OS
 .vscode/
 .idea/

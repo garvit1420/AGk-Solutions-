@@ -56,7 +56,9 @@ export class ApiError extends Error {
 
 export interface RowError {
   row: number
-  column: string
+  column?: string
+  /** Set by the marks endpoints, so the row can be highlighted. */
+  student_id?: number | null
   message: string
 }
 

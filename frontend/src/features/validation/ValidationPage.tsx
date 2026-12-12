@@ -60,10 +60,7 @@ export function ValidationPage() {
     queryFn: ({ signal }) =>
       apiFetch<{ results: PendingTeacher[] }>('/exams/pending-teachers/', { signal, query: { term: termId } }),
   })
-  // Periodic tests are left out for now: only the exams that count towards the result are chased.
-  const pendingTeachers = (pending.data?.results ?? [])
-    .map((t) => ({ ...t, exams: t.exams.filter((e) => !/periodic/i.test(e.label)) }))
-    .filter((t) => t.exams.length > 0)
+  const pendingTeachers = pending.data?.results ?? []
   const findings = useQuery({
     queryKey: ['discrepancies', termId, filters, page],
     queryFn: ({ signal }) =>
@@ -104,7 +101,7 @@ export function ValidationPage() {
     <div className="grid gap-4">
       <PageHeader
         title="Discrepancy check (TR)"
-        description={`${term.name}: marks cross-checked against exam attendance, fee eligibility and daily attendance. Results can be published only when no blocker is open.`}
+        description={`${term.name}: marks are checked for gaps and errors. Results can be published only when no blocker is open.`}
         actions={
           canResolve && (
             <Button onClick={() => run.mutate()} disabled={run.isPending}>

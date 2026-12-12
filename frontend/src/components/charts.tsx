@@ -59,7 +59,7 @@ export function ColumnChart({
             className="pointer-events-none absolute right-0 left-9 border-t border-dashed border-border"
             style={{ bottom: `${(t.value / max) * 100}%` }}
           >
-            <span className="absolute -top-2 -left-9 w-8 text-right text-[10px] text-muted-foreground tabular-nums">
+            <span className="absolute -top-2 -left-9 w-8 text-right text-micro text-muted-foreground tabular-nums">
               {t.label}
             </span>
           </div>
@@ -97,7 +97,7 @@ export function ColumnChart({
       </div>
       <div className={cn('mt-1.5 flex gap-[2px]', ticks.length > 0 && 'pl-9')} aria-hidden>
         {data.map((d) => (
-          <div key={d.label} className="flex-1 truncate text-center text-[11px] text-muted-foreground">
+          <div key={d.label} className="flex-1 truncate text-center text-caption text-muted-foreground">
             {d.label}
           </div>
         ))}
