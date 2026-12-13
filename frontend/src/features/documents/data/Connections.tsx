@@ -1,6 +1,6 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import type { ReactNode } from 'react'
-import { ArrowRight, Check, Equal, Lightbulb, Link2, Loader2, PenTool, Plus, Star, Trash2, X } from 'lucide-react'
+import { ArrowRight, Check, DatabaseBackup, Equal, Lightbulb, Link2, Loader2, PenTool, Plus, Star, Trash2, X } from 'lucide-react'
 
 import { Select } from '@/components/common'
 import { Button } from '@/components/ui/button'
@@ -8,9 +8,10 @@ import { cn } from '@/lib/utils'
 
 import { patchProject } from '../api'
 import { sourceById } from '../fields'
-import type { DataSource, Issue, LinkStat, Project, Readiness, Relationship } from '../types'
+import type { DataSource, Issue, LinkStat, Project, Readiness, Relationship, StudioMeta } from '../types'
 import { newId } from '../studio/useEditor'
 import { sourceIcon } from './sourceIcon'
+import { SyncErpDialog } from './SyncErpDialog'
 
 const MATCH_OPTIONS: { value: Relationship['match']; label: string }[] = [
   { value: 'normalized', label: 'Ignore case and extra spaces' },
@@ -55,6 +56,7 @@ function layers(project: Project) {
 
 export function Connections({
   project,
+  meta,
   readiness,
   onProject,
   notify,
@@ -62,6 +64,7 @@ export function Connections({
   onDesign,
 }: {
   project: Project
+  meta: StudioMeta
   readiness: Readiness | undefined
   onProject: (p: Project) => void
   notify: (t: string) => void
@@ -70,6 +73,7 @@ export function Connections({
 }) {
   const [saving, setSaving] = useState(false)
   const [draft, setDraft] = useState<Relationship | null>(null)
+  const [syncOpen, setSyncOpen] = useState(false)
   const ready = project.sources.filter((s) => s.status === 'ready')
   const primary = sourceById(project, project.primary_source)
   const stats = new Map((readiness?.links ?? []).map((l) => [l.relationship, l]))
@@ -126,13 +130,19 @@ export function Connections({
 
   return (
     <div className="mx-auto grid max-w-5xl gap-8 p-6">
-      <header>
-        <h2 className="text-xl font-semibold tracking-tight">How your information fits together</h2>
-        <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-          Choose the list that decides who gets a document, then connect each other source to it by a column that means the same thing in both, such as a roll number. Records
-          are matched only through these connections, never by row order or by guessing.
-        </p>
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h2 className="text-xl font-semibold tracking-tight">How your information fits together</h2>
+          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
+            Choose the list that decides who gets a document, then connect each other source to it by a column that means the same thing in both, such as a roll number. Records
+            are matched only through these connections, never by row order or by guessing.
+          </p>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => setSyncOpen(true)}>
+          <DatabaseBackup /> Sync to ERP
+        </Button>
       </header>
+      {syncOpen && <SyncErpDialog project={project} meta={meta} onProject={onProject} onClose={() => setSyncOpen(false)} notify={notify} />}
 
       {/* The primary source and how each document is identified */}
       <section className="rounded-2xl border bg-background p-5 shadow-sm">

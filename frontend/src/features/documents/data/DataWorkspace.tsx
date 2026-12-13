@@ -1,5 +1,5 @@
-import { useRef, useState } from 'react'
-import { AlertCircle, Building2, FileSpreadsheet, Images, Link2, Loader2, Plus, Star, Upload } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { AlertCircle, Building2, FileSpreadsheet, FolderOpen, Images, Link2, Loader2, Plus, Star, Upload } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
@@ -31,6 +31,7 @@ export function DataWorkspace({
   onProject,
   notify,
   onDesign,
+  focus,
 }: {
   project: Project
   meta: StudioMeta
@@ -38,13 +39,29 @@ export function DataWorkspace({
   onProject: (p: Project) => void
   notify: (text: string) => void
   onDesign: () => void
+  focus?: { source: number; query?: string } | null
 }) {
-  const [selected, setSelected] = useState<number | 'links'>(project.sources.length > 1 ? 'links' : (project.sources[0]?.id ?? 'links'))
+  const [selected, setSelected] = useState<number | 'links'>(
+    focus?.source ?? (project.sources.length > 1 ? 'links' : (project.sources[0]?.id ?? 'links')),
+  )
+  useEffect(() => {
+    if (focus?.source) setSelected(focus.source)
+  }, [focus])
   const [uploading, setUploading] = useState<string | null>(null)
   const [schoolOpen, setSchoolOpen] = useState(false)
   const [dragging, setDragging] = useState(false)
   const input = useRef<HTMLInputElement>(null)
+  const folderInput = useRef<HTMLInputElement>(null)
   const current = typeof selected === 'number' ? project.sources.find((s) => s.id === selected) : undefined
+
+  async function uploadFolder(files: File[]) {
+    const photos = files.filter((f) => IMAGE.test(f.name))
+    if (!photos.length) {
+      notify('No images found in the folder. Use JPEG, PNG or WebP files.')
+      return
+    }
+    await upload(photos)
+  }
 
   async function upload(files: File[]) {
     let last: DataSource | null = null
@@ -106,7 +123,7 @@ export function DataWorkspace({
           >
             {uploading ? <Loader2 className="size-5 animate-spin text-primary" /> : <Upload className="size-5 text-primary" />}
             <span className="text-sm font-medium">{uploading ? `Reading ${uploading}…` : 'Upload information'}</span>
-            <span className="text-[11px] text-muted-foreground">Excel, CSV, PDF tables, or photographs (images or a .zip). Drop several at once.</span>
+            <span className="text-[11px] text-muted-foreground">Excel, CSV, PDF tables, images or a .zip. Drop files here, or use the folder button below for student photos.</span>
           </button>
           <input
             ref={input}
@@ -120,9 +137,28 @@ export function DataWorkspace({
               if (files.length) void upload(files)
             }}
           />
-          <Button variant="outline" size="sm" onClick={() => setSchoolOpen(true)}>
-            <Building2 /> Use college records
-          </Button>
+          {/* Folder picker — webkitdirectory sends every file in the chosen folder */}
+          <input
+            ref={folderInput}
+            type="file"
+            // @ts-expect-error – webkitdirectory is non-standard but widely supported
+            webkitdirectory=""
+            multiple
+            className="hidden"
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])]
+              e.target.value = ''
+              if (files.length) void uploadFolder(files)
+            }}
+          />
+          <div className="flex gap-1.5">
+            <Button variant="outline" size="sm" className="flex-1" onClick={() => folderInput.current?.click()} disabled={uploading !== null}>
+              <FolderOpen /> Upload photo folder
+            </Button>
+            <Button variant="outline" size="sm" className="flex-1" onClick={() => setSchoolOpen(true)}>
+              <Building2 /> School records
+            </Button>
+          </div>
         </div>
 
         <nav className="min-h-0 flex-1 overflow-y-auto p-2" aria-label="Information sources">
@@ -181,9 +217,17 @@ export function DataWorkspace({
         {project.sources.length === 0 ? (
           <EmptyData onUpload={() => input.current?.click()} onSchool={() => setSchoolOpen(true)} />
         ) : current ? (
-          <SourceView key={current.id} project={project} source={current} onProject={onProject} notify={notify} onDeleted={() => setSelected('links')} />
+          <SourceView
+            key={current.id}
+            project={project}
+            source={current}
+            onProject={onProject}
+            notify={notify}
+            onDeleted={() => setSelected('links')}
+            initialQuery={focus?.source === current.id ? focus.query : undefined}
+          />
         ) : (
-          <Connections project={project} readiness={readiness} onProject={onProject} notify={notify} onOpenSource={setSelected} onDesign={onDesign} />
+          <Connections project={project} meta={meta} readiness={readiness} onProject={onProject} notify={notify} onOpenSource={setSelected} onDesign={onDesign} />
         )}
       </section>
 
@@ -207,8 +251,7 @@ function EmptyData({ onUpload, onSchool }: { onUpload: () => void; onSchool: () 
       </div>
       <h2 className="text-xl font-semibold tracking-tight">Bring in your information</h2>
       <p className="mt-2 text-sm text-muted-foreground">
-        Upload each file as it is: a student list, each subject’s marks, the exam timetable, a folder of photographs. Column names and row order don’t need to match;
-        you tell the studio how the files relate in the next step.
+        Upload each file as it is: a student list, each subject’s marks, the exam timetable. For photos named by roll number, use the "Upload photo folder" button to upload the whole folder at once — the system maps file names to roll numbers automatically.
       </p>
       <div className="mt-6 flex gap-2">
         <Button size="lg" onClick={onUpload}>

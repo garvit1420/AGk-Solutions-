@@ -83,8 +83,32 @@ function Studio({ project, meta }: { project: Project; meta: StudioMeta }) {
   const client = useQueryClient()
   const navigate = useNavigate()
   const params = useParams()
+  const [inspectorWidth, setInspectorWidth] = useState(304)
+
+  function startResizeInspector(e: React.PointerEvent<HTMLDivElement>) {
+    e.preventDefault()
+    const startX = e.clientX
+    const startWidth = inspectorWidth
+    document.body.style.cursor = 'col-resize'
+    document.body.style.userSelect = 'none'
+    const onMove = (ev: PointerEvent) => {
+      const next = Math.min(640, Math.max(260, startWidth + (startX - ev.clientX)))
+      setInspectorWidth(next)
+    }
+    const onUp = () => {
+      document.body.style.cursor = ''
+      document.body.style.userSelect = ''
+      window.removeEventListener('pointermove', onMove)
+      window.removeEventListener('pointerup', onUp)
+      window.removeEventListener('pointercancel', onUp)
+    }
+    window.addEventListener('pointermove', onMove)
+    window.addEventListener('pointerup', onUp)
+    window.addEventListener('pointercancel', onUp)
+  }
   const [search, setSearch] = useSearchParams()
   const mode: Mode = params['*'] === 'data' ? 'data' : params['*']?.startsWith('drafts') ? 'drafts' : 'design'
+  const [dataFocus, setDataFocus] = useState<{ source: number; query?: string } | null>(null)
   const writeCache = useProjectCache(project.id)
 
   // The cached project follows every save, so reopening the studio starts
@@ -270,7 +294,7 @@ function Studio({ project, meta }: { project: Project; meta: StudioMeta }) {
       />
 
       {mode === 'design' && (
-        <div className="grid min-h-0 flex-1 grid-cols-[264px_minmax(0,1fr)_304px]">
+        <div className="grid min-h-0 flex-1" style={{ gridTemplateColumns: `264px minmax(0,1fr) ${inspectorWidth}px` }}>
           <aside className="min-h-0 border-r bg-background">
             <LeftPanel
               editor={editor}
@@ -306,24 +330,35 @@ function Studio({ project, meta }: { project: Project; meta: StudioMeta }) {
               />
             </div>
           </main>
-          <aside className="min-h-0 overflow-y-auto border-l bg-background">
-            <Inspector
-              editor={editor}
-              project={project}
-              fields={fields}
-              readiness={readiness.data}
-              onComputed={(f, bindTo) => setComputed({ initial: f, bindTo })}
-              onUploadImage={uploadImage}
-              onCreateComputed={createComputed}
-              notify={notify}
+          <aside className="relative flex min-h-0 border-l bg-background">
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Resize inspector"
+              title="Drag to resize, double-click to reset"
+              onPointerDown={startResizeInspector}
+              onDoubleClick={() => setInspectorWidth(304)}
+              className="absolute inset-y-0 -left-1 z-20 w-2 cursor-col-resize transition-colors hover:bg-primary/20 active:bg-primary/30"
             />
+            <div className="min-h-0 flex-1 overflow-y-auto">
+              <Inspector
+                editor={editor}
+                project={project}
+                fields={fields}
+                readiness={readiness.data}
+                onComputed={(f, bindTo) => setComputed({ initial: f, bindTo })}
+                onUploadImage={uploadImage}
+                onCreateComputed={createComputed}
+                notify={notify}
+              />
+            </div>
           </aside>
         </div>
       )}
 
       {mode === 'data' && (
         <div className="min-h-0 flex-1">
-          <DataWorkspace project={project} meta={meta} readiness={readiness.data} onProject={writeCache} notify={notify} onDesign={() => goMode('design')} />
+          <DataWorkspace project={project} meta={meta} readiness={readiness.data} onProject={writeCache} notify={notify} onDesign={() => goMode('design')} focus={dataFocus} />
         </div>
       )}
 
@@ -335,6 +370,10 @@ function Studio({ project, meta }: { project: Project; meta: StudioMeta }) {
             onRun={(runId) => setSearch({ run: String(runId) }, { replace: true })}
             onGenerate={() => setReadyOpen(true)}
             onDesign={() => goMode('design')}
+            onOpenData={(source, query) => {
+              setDataFocus({ source, query })
+              goMode('data')
+            }}
             notify={notify}
           />
         </div>

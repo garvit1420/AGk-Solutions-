@@ -26,6 +26,7 @@ from .engine.keys import normalise_key
 from .engine.model import Column
 from .models import DataSource, DocumentAsset, DocumentProject, GeneratedDocument, GenerationRun
 from .sources import SourceError, extractor_for
+from .sources.base import profile_columns
 from .sources.images import normalise_image
 from .sources.school import extract_school_dataset
 
@@ -163,6 +164,42 @@ def re_extract(project, source, user, options):
     return ingest_upload(project, [upload], user, options, source=source)
 
 
+def update_source_cell(project, source, user, row, column, value):
+    """Edits one cell of an already-extracted source, in place."""
+    col = next((c for c in source.columns if c["key"] == column), None)
+    if col is None:
+        raise SourceError(f"The column “{column}” does not exist in this source.")
+    if col.get("kind") == "image":
+        raise SourceError("A photo cannot be edited as text.")
+    record = next((r for r in source.records if r.get("_row") == row), None)
+    if record is None:
+        raise SourceError(f"Row {row} does not exist in this source.")
+    record[column] = value
+    source.columns = profile_columns(
+        [c["key"] for c in source.columns],
+        [c.get("label", c["key"]) for c in source.columns],
+        source.records,
+    )
+    source.save(update_fields=["records", "columns", "updated_at"])
+    touch(project, user)
+    return source
+
+
+def delete_source_rows(project, source, user, row_numbers):
+    """Drops the chosen records by their row number and recounts the columns."""
+    drop = set(row_numbers)
+    source.records = [r for r in source.records if r.get("_row") not in drop]
+    source.columns = profile_columns(
+        [c["key"] for c in source.columns],
+        [c.get("label", c["key"]) for c in source.columns],
+        source.records,
+    )
+    source.record_count = len(source.records)
+    source.save(update_fields=["records", "columns", "record_count", "updated_at"])
+    touch(project, user)
+    return source
+
+
 # -- specification ------------------------------------------------------------------
 
 def source_tables(project):
@@ -223,6 +260,40 @@ def reviewers():
     for path in getattr(settings, "DOCUMENT_DISCREPANCY_REVIEWERS", []):
         out.append(import_string(path)())
     return out
+
+
+class RunStale(Exception):
+    """The project changed since this run was generated; generate again first."""
+
+
+def run_discrepancy_check(run, user=None):
+    """Runs the built-in discrepancy engine (plus any school-specific reviewers)
+    against an already-generated run, and updates it in place: no new
+    GenerationRun or GeneratedDocument rows. Triggered on demand only — never
+    a side effect of ``generate()`` — so a plain "Generate" stays as fast as
+    it is today."""
+    from .discrepancy import built_in_reviewers
+
+    project = run.project
+    if run.project_revision != project.revision:
+        raise RunStale("The design or information has changed since this run. Generate again first.")
+    sources = source_tables(project)
+    spec = build_spec(project, sources)
+    result = run_pipeline(spec, built_in_reviewers() + reviewers())
+    if not result.generated:
+        return result
+    by_index = {d.index: d for d in result.drafts}
+    docs = list(run.documents.all())
+    for doc in docs:
+        draft = by_index.get(doc.index)
+        if draft is None:
+            continue
+        doc.findings = [f.as_dict() for f in draft.findings]
+        doc.status = draft.status
+    GeneratedDocument.objects.bulk_update(docs, ["findings", "status"], batch_size=500)
+    run.review = result.review.as_dict()
+    run.save(update_fields=["review", "updated_at"])
+    return result
 
 
 # -- readiness ------------------------------------------------------------------------

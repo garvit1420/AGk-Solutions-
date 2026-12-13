@@ -709,8 +709,26 @@ function TableEditor({
       <div className="grid gap-1">
         <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${columns.length}, minmax(0,1fr)) 20px` }}>
           {columns.map((col, i) => (
-            <div key={col.id} className="flex items-center">
-              <TextField label="Column heading" value={col.header} onChange={(header) => setTable({ columns: columns.map((c, j) => (j === i ? { ...c, header } : c)) })} />
+            <div key={col.id} className="group flex min-w-0 items-center gap-0.5">
+              <div className="min-w-0 flex-1">
+                <TextField label="Column heading" value={col.header} onChange={(header) => setTable({ columns: columns.map((c, j) => (j === i ? { ...c, header } : c)) })} />
+              </div>
+              {columns.length > 1 && (
+                <button
+                  type="button"
+                  title="Remove column"
+                  aria-label={`Remove column ${col.header || i + 1}`}
+                  onClick={() =>
+                    setTable({
+                      columns: columns.filter((_, j) => j !== i),
+                      rows: rows.map((r) => ({ ...r, cells: r.cells.filter((_, j) => j !== i) })),
+                    })
+                  }
+                  className="shrink-0 rounded p-0.5 text-muted-foreground opacity-40 transition-opacity hover:bg-muted hover:text-destructive group-hover:opacity-100 focus-visible:opacity-100"
+                >
+                  <X className="size-3" />
+                </button>
+              )}
             </div>
           ))}
           <span />
@@ -718,7 +736,7 @@ function TableEditor({
             <RowCells key={row.id} row={row} r={r} columns={columns.length} fields={fields} setCell={setCell} remove={() => setTable({ rows: rows.filter((_, i) => i !== r) })} />
           ))}
         </div>
-        <p className="text-[11px] text-muted-foreground">Click ◇ in a cell to fill it from a field, e.g. each subject’s marks from its own source.</p>
+        <p className="text-[11px] text-muted-foreground">Click ◇ in a cell to fill it from a field, or ◆ to switch back to plain text.</p>
         <div className="flex flex-wrap gap-1.5">
           <Button variant="outline" size="sm" onClick={() => setTable({ rows: [...rows, { id: newId('r'), cells: columns.map(() => ({ text: '' })) }] })}>
             <Plus /> Row
@@ -763,15 +781,32 @@ function RowCells({
         return (
           <div key={c} className="flex min-w-0 items-center gap-0.5">
             {isField ? (
-              <div className="min-w-0 flex-1">
-                <FieldPicker label={`Row ${r + 1} column ${c + 1}`} value={cell.bind} options={fields} filter={(o) => o.kind !== 'image'} placeholder="Field…" onChange={(bind) => setCell(r, c, bind ? { bind, variable: true } : { bind: null, variable: false, text: '' })} />
-              </div>
+              <>
+                <div className="min-w-0 flex-1">
+                  <FieldPicker label={`Row ${r + 1} column ${c + 1}`} value={cell.bind} options={fields} filter={(o) => o.kind !== 'image'} placeholder="Field…" onChange={(bind) => setCell(r, c, bind ? { bind, variable: true } : { bind: null, variable: false, text: '' })} />
+                </div>
+                <button
+                  type="button"
+                  title="Switch to plain text"
+                  aria-label="Switch to plain text"
+                  onClick={() => setCell(r, c, { bind: null, variable: false })}
+                  className="shrink-0 rounded px-0.5 text-xs text-violet-600 hover:bg-violet-50"
+                >
+                  ◆
+                </button>
+              </>
             ) : (
               <>
                 <div className="min-w-0 flex-1">
                   <TextField label={`Row ${r + 1} column ${c + 1}`} value={cell.text ?? ''} onChange={(text) => setCell(r, c, { text })} />
                 </div>
-                <button type="button" title="Fill from a field" aria-label="Fill from a field" onClick={() => setCell(r, c, { variable: true })} className="shrink-0 rounded px-0.5 text-xs text-violet-500 hover:bg-violet-50">
+                <button
+                  type="button"
+                  title="Fill from a field"
+                  aria-label="Fill from a field"
+                  onClick={() => setCell(r, c, { variable: true })}
+                  className="shrink-0 rounded px-0.5 text-xs text-violet-500 hover:bg-violet-50"
+                >
                   ◇
                 </button>
               </>
