@@ -205,6 +205,37 @@ export function deleteSource(sourceId: number) {
   )
 }
 
+export interface ErpSyncResult {
+  dry_run: boolean
+  target: 'students' | 'subject_marks'
+  updated: number
+  created: number
+  unchanged: number
+  skipped: number
+  changes: { id: string; field: string; before: string; after: string }[]
+  warnings: string[]
+  refreshed_sources: string[]
+  project: Project
+}
+
+export function syncToErp(
+  projectId: number,
+  body: {
+    source_id: number
+    target: 'students' | 'subject_marks'
+    mapping: Record<string, string>
+    term_id?: number | null
+    dry_run: boolean
+  },
+) {
+  return serial(() =>
+    apiFetch<ErpSyncResult>(`/documents/projects/${projectId}/sync-erp/`, {
+      method: 'POST',
+      body,
+    }),
+  )
+}
+
 export function uploadAsset(projectId: number, file: File) {
   const form = new FormData()
   form.append('file', file)

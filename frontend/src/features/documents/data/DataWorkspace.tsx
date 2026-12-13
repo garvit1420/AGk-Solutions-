@@ -212,7 +212,7 @@ export function DataWorkspace({
         ) : current ? (
           <SourceView key={current.id} project={project} source={current} onProject={onProject} notify={notify} onDeleted={() => setSelected('links')} />
         ) : (
-          <Connections project={project} readiness={readiness} onProject={onProject} notify={notify} onOpenSource={setSelected} onDesign={onDesign} />
+          <Connections project={project} meta={meta} readiness={readiness} onProject={onProject} notify={notify} onOpenSource={setSelected} onDesign={onDesign} />
         )}
       </section>
 

@@ -29,7 +29,7 @@ from apps.ingestion.sheets import build_workbook
 from apps.schools.models import Section
 from apps.schools.visibility import own_class_only
 
-from . import services
+from . import erp_sync, services
 from .engine.template import all_elements, sides
 from .models import DataSource, DocumentAsset, DocumentKind, DocumentProject, GeneratedDocument, GenerationRun
 from .sources import SourceError, accepted_extensions
@@ -672,3 +672,30 @@ class RunExportView(APIView):
                                 content_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
         response["Content-Disposition"] = f'attachment; filename="{safe} - run {run.number}.xlsx"'
         return response
+
+
+class SyncErpView(APIView):
+    """Preview or apply a non-destructive sync from an uploaded source into ERP records."""
+
+    permission_classes = [CanUseStudio]
+
+    def post(self, request, pk):
+        project = get_project(request, pk)
+        source_id = request.data.get("source_id")
+        target = request.data.get("target")
+        mapping = request.data.get("mapping") or {}
+        term_id = request.data.get("term_id")
+        dry_run = bool(request.data.get("dry_run", True))
+
+        if not isinstance(mapping, dict):
+            raise ValidationError({"mapping": "Invalid column mapping."})
+        source = get_object_or_404(DataSource, pk=source_id, project=project, school=project.school)
+        try:
+            result = erp_sync.sync_source_to_erp(
+                project, request.user, source, target, mapping, term_id=term_id, dry_run=dry_run
+            )
+        except erp_sync.SyncError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+
+        project.refresh_from_db()
+        return Response({**result, "project": project_detail(project)})

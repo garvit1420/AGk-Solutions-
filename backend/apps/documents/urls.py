@@ -11,6 +11,7 @@ urlpatterns = [
     path("projects/<int:pk>/import-template/", api.ImportTemplateView.as_view(), name="documents-import"),
     path("projects/<int:pk>/assets/", api.AssetUploadView.as_view(), name="documents-assets"),
     path("projects/<int:pk>/sources/", api.SourceListView.as_view(), name="documents-sources"),
+    path("projects/<int:pk>/sync-erp/", api.SyncErpView.as_view(), name="documents-sync-erp"),
     path("projects/<int:pk>/readiness/", api.ReadinessView.as_view(), name="documents-readiness"),
     path("projects/<int:pk>/preview/", api.PreviewView.as_view(), name="documents-preview"),
     path("projects/<int:pk>/generate/", api.GenerateView.as_view(), name="documents-generate"),
