@@ -21,12 +21,12 @@ from .base import Extraction, SourceError, column_keys, profile_columns
 DATASETS = {
     "students": {
         "label": "Students",
-        "description": "Every active student of the current session: admission number, name, class, roll number, guardian.",
+        "description": "Every active student of the current session: admission number, name, semester, roll number, guardian.",
         "needs_term": False,
     },
     "term_results": {
         "label": "Term results",
-        "description": "Totals, percentage, grade and outcome from the school's result computation.",
+        "description": "Totals, percentage, grade and outcome from the college's result computation.",
         "needs_term": True,
     },
     "subject_marks": {
@@ -84,7 +84,7 @@ def _term(school, params):
 
 def extract_school_dataset(school, user, dataset, params):
     if dataset not in DATASETS:
-        raise SourceError("Unknown school dataset.")
+        raise SourceError("Unknown college dataset.")
     sections = _sections(school, user, params)
     describe = DATASETS[dataset]["label"]
 
@@ -96,7 +96,7 @@ def extract_school_dataset(school, user, dataset, params):
             .select_related("student", "section__class_level")
             .order_by("section__class_level__number", "section__name", "roll_number")
         )
-        labels = ["Admission No", "Student Name", "First Name", "Last Name", "Class", "Section", "Class & Section",
+        labels = ["Admission No", "Student Name", "First Name", "Last Name", "Semester", "Section", "Semester & Section",
                   "Roll No", "Date of Birth", "Gender", "Guardian Name", "Guardian Phone"]
         rows = [
             [e.student.admission_number, e.student.full_name, e.student.first_name, e.student.last_name or None,
@@ -113,8 +113,8 @@ def extract_school_dataset(school, user, dataset, params):
         if not params.get("include_drafts"):
             results = results.filter(status=TermResult.Status.PUBLISHED)
         describe = f"{term.name} results"
-        labels = ["Admission No", "Student Name", "Class & Section", "Roll No", "Total Obtained", "Total Maximum",
-                  "Percentage", "Grade", "Outcome", "Subjects Failed", "Attendance %", "Class Teacher Remark", "Result Status"]
+        labels = ["Admission No", "Student Name", "Semester & Section", "Roll No", "Total Obtained", "Total Maximum",
+                  "Percentage", "Grade", "Outcome", "Subjects Failed", "Attendance %", "Coordinator Remark", "Result Status"]
         rows = [
             [r.enrolment.student.admission_number, r.enrolment.student.full_name,
              f"{r.enrolment.section.class_level.number}-{r.enrolment.section.name}", r.enrolment.roll_number,
@@ -145,7 +145,7 @@ def extract_school_dataset(school, user, dataset, params):
             "subject", "component", "section__class_level"
         ).order_by("section__class_level__number", "section__name", "held_on", "subject__display_order")
         describe = f"{term.name} timetable"
-        labels = ["Class & Section", "Subject", "Paper", "Date", "Maximum Marks"]
+        labels = ["Semester & Section", "Subject", "Paper", "Date", "Maximum Marks"]
         rows = [
             [f"{x.section.class_level.number}-{x.section.name}", x.subject.name, x.component.name,
              x.held_on.isoformat() if x.held_on else None, _num(x.component.max_marks)]

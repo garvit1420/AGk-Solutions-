@@ -5,9 +5,9 @@ from django.db import models
 
 class Role(models.TextChoices):
     PRINCIPAL = "principal", "Principal"
-    ADMIN = "admin", "School Admin"
+    ADMIN = "admin", "College Admin"
     ACCOUNTANT = "accountant", "Accountant"
-    CLASS_TEACHER = "class_teacher", "Class Teacher"
+    CLASS_TEACHER = "class_teacher", "Class Coordinator"
     SUBJECT_TEACHER = "subject_teacher", "Subject Teacher"
     PARENT = "parent", "Parent"
     STUDENT = "student", "Student"
@@ -15,7 +15,7 @@ class Role(models.TextChoices):
     TEACHER = "teacher", "Teacher"
 
 
-#: Roles permitted to change school-wide configuration.
+#: Roles permitted to change college-wide configuration.
 CONFIGURATION_ROLES = (Role.PRINCIPAL, Role.ADMIN)
 
 #: Roles permitted to upload marks or exam attendance.

@@ -23,9 +23,13 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.constants import Role
+from apps.accounts.permissions import teacher_of
+from apps.accounts import lockout
+from apps.accounts.constants import Role
+from apps.accounts.models import User
 from apps.audit.models import AuditLog
-from apps.core.models import SchoolSetting
-from apps.core.settings_registry import load_settings
+from apps.core.college import current_college
+from apps.core.settings_registry import college_name, load_settings, term_label
 from apps.core.tenancy import school_of
 from apps.schools.models import Section
 
@@ -35,12 +39,6 @@ def _client_ip(request):
     # trusting it would let an attacker write a fake IP into the audit log.
     # Behind a reverse proxy, configure the proxy to set REMOTE_ADDR instead.
     return request.META.get("REMOTE_ADDR")
-
-
-def _college_name(school):
-    """The UI label: the college.display_name setting when one is saved."""
-    saved = SchoolSetting.objects.filter(school=school, key="college.display_name")
-    return saved.values_list("value", flat=True).first() or school.name
 
 
 def _serialise_user(user, school):
@@ -54,6 +52,7 @@ def _serialise_user(user, school):
         "must_change_password": user.must_change_password,
         "is_superuser": user.is_superuser,
         "features": {"fees": config["feature.fees"], "attendance": config["feature.attendance"]},
+        "is_exam_cell": bool((teacher := teacher_of(user)) and teacher.is_exam_cell),
         "class_sections": [
             {"id": s.pk, "label": str(s)}
             for s in Section.objects.filter(school=school, class_teacher=user)
@@ -62,10 +61,11 @@ def _serialise_user(user, school):
         ]
         if school and user.role == Role.CLASS_TEACHER
         else [],
+        "term_label": term_label(school),
         "school": (
             {
                 "id": school.pk,
-                "name": _college_name(school),
+                "name": college_name(school),
                 "code": school.code,
                 "board": school.board,
             }
@@ -112,6 +112,12 @@ class LoginView(APIView):
         serializer.is_valid(raise_exception=True)
 
         username = serializer.validated_data["username"]
+        minutes = lockout.locked_minutes(username)
+        if minutes:
+            return Response(
+                {"detail": f"Too many failed attempts. Try again in {minutes} minute(s)."},
+                status=status.HTTP_429_TOO_MANY_REQUESTS,
+            )
         user = authenticate(
             request,
             username=username,
@@ -119,6 +125,8 @@ class LoginView(APIView):
         )
 
         if user is None:
+            target = User.objects.filter(username=username).select_related("school").first()
+            lockout.record_failure(username, target.school if target else current_college())
             self._log_failed_attempt(request, username)
             # One message for both a wrong username and a wrong password, so
             # the response cannot be used to discover valid usernames.
@@ -129,10 +137,11 @@ class LoginView(APIView):
 
         if not user.is_superuser and user.school_id is None:
             return Response(
-                {"detail": "Your account is not linked to a school."},
+                {"detail": "Your account is not linked to a college."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 
+        lockout.clear(username)
         # Django cycles the session key here, which prevents session fixation.
         login(request, user)
 
@@ -145,8 +154,6 @@ class LoginView(APIView):
         unknown username has no school to file it under, so nothing is written
         rather than inventing a tenant for it.
         """
-        from apps.accounts.models import User
-
         target = User.objects.filter(username=username).select_related("school").first()
         if target is None or target.school_id is None:
             return
@@ -186,6 +193,11 @@ class ChangePasswordView(APIView):
         serializer = ChangePasswordSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
         user = request.user
+        if user.role == Role.STUDENT:
+            return Response(
+                {"detail": "Student passwords can only be reset by the college office."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
         current = serializer.validated_data["current_password"]
         new = serializer.validated_data["new_password"]
 

@@ -32,7 +32,7 @@ const CARDS: {
   {
     kind: 'id_card',
     title: 'ID Cards',
-    text: 'Photo identity cards for a class, a batch or the whole institution.',
+    text: 'Photo identity cards for a section, a batch or the whole institution.',
     art: IdCardIllustration,
     tint: 'from-indigo-50 via-white to-violet-50',
     glow: 'bg-indigo-300/40',
@@ -50,7 +50,7 @@ const CARDS: {
   {
     kind: 'result',
     title: 'Results',
-    text: 'Report cards and marksheets from subject-wise marks, with totals and grades.',
+    text: 'Grade cards and marksheets from subject-wise marks, with totals and grades.',
     art: ResultIllustration,
     tint: 'from-amber-50 via-white to-orange-50',
     glow: 'bg-amber-300/40',

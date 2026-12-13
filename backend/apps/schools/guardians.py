@@ -5,7 +5,6 @@ share one login. Each new login gets a random temporary password, shown once to
 the person who created it, and must be changed at first sign-in.
 """
 
-import secrets
 from collections import defaultdict
 
 from django.contrib.auth import get_user_model
@@ -13,6 +12,7 @@ from django.contrib.auth import get_user_model
 from django.utils.text import slugify
 
 from apps.accounts.constants import Role
+from apps.accounts.passwords import random_password
 
 from .models import Enrolment, GuardianLink, Student
 
@@ -21,14 +21,6 @@ User = get_user_model()
 # Hashing a password is deliberately slow, so one request makes a bounded number
 # of logins. The summary says how many are left; run it again for the rest.
 MAX_LOGINS_PER_RUN = 100
-
-# No 0/O, 1/l/I: these passwords get read off a printed sheet.
-_ALPHABET = "abcdefghjkmnpqrstuvwxyzABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-
-
-def temporary_password():
-    return "".join(secrets.choice(_ALPHABET) for _ in range(10))
-
 
 def _unlinked_students(school):
     linked = GuardianLink.objects.filter(school=school).values("student_id")
@@ -67,7 +59,7 @@ def create_parent_logins(school):
         user = User.objects.filter(username=username).first()
         password = None
         if user is None:
-            password = temporary_password()
+            password = random_password()
             user = User.objects.create_staff_user(
                 school=school,
                 role=Role.PARENT,
@@ -98,17 +90,18 @@ def create_parent_logins(school):
 
 # --- Student logins ---------------------------------------------------------
 # A student signs in as themselves: the username is "<school>.<student name>"
-# and the temporary password is their roll number in the current session. The
-# password must be changed at first sign-in. The login is linked to its own
-# student record with a GuardianLink, so the parent portal's checks (own
-# children only) apply unchanged.
+# with a random password that only the office can reset (parents share the
+# login, so the student must not be able to change it). The login is linked to
+# its student record (Student.user) and, for the fee screens, by GuardianLink.
 
 
 def _students_without_login(school):
     with_login = GuardianLink.objects.filter(school=school, user__role=Role.STUDENT).values(
         "student_id"
     )
-    return Student.objects.filter(school=school, is_active=True).exclude(id__in=with_login)
+    return Student.objects.filter(school=school, is_active=True, user__isnull=True).exclude(
+        id__in=with_login
+    )
 
 
 def student_summary(school):
@@ -150,9 +143,7 @@ def create_student_logins(school):
         if name is None:
             continue  # a name with no usable letters or digits
         roll = roll_of.get(student.id)
-        # Roll number is the starting password; a student with none this
-        # session gets a random one instead of an empty password.
-        password = str(roll) if roll else temporary_password()
+        password = random_password()
         user = User.objects.create_staff_user(
             school=school,
             role=Role.STUDENT,
@@ -160,8 +151,9 @@ def create_student_logins(school):
             password=password,
             first_name=student.first_name[:150],
             last_name=student.last_name[:150],
-            must_change_password=True,
         )
+        student.user = user
+        student.save(update_fields=["user"])
         GuardianLink.objects.get_or_create(school=school, user=user, student=student)
         logins.append(
             {

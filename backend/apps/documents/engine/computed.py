@@ -136,7 +136,7 @@ class Evaluator:
         else:
             pairs = self.grade_bands
         if not pairs:
-            raise _Unresolved("invalid", "No grade scale is set up. Add grade bands to this field or to the school.")
+            raise _Unresolved("invalid", "No grade scale is set up. Add grade bands to this field or to the college.")
         for minimum, grade in pairs:
             if percent >= minimum:
                 return grade

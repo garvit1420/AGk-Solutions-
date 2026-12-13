@@ -47,6 +47,7 @@ def start(analysis_id):
 def fail_stale_runs():
     """Marks runs that a stopped server left behind as failed."""
     from . import files
+    from .pipeline import refresh_batch
     from .models import StudyAnalysis, StudyUpload
 
     cutoff = timezone.now() - STALE_AFTER
@@ -64,6 +65,8 @@ def fail_stale_runs():
         finished_at=timezone.now(),
     )
     files.delete_files(StudyUpload.objects.filter(analysis_id__in=stale))
+    for batch_id in set(StudyAnalysis.objects.filter(pk__in=stale).values_list("batch_id", flat=True)):
+        refresh_batch(batch_id)
     return len(stale)
 
 

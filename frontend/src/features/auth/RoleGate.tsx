@@ -25,8 +25,9 @@ export function TeacherOnly() {
 export function ParentOnly() {
   const user = useCurrentUser()
   const logout = useLogout()
-  const paysFees = user.role === 'student' && user.features.fees
-  if (user.role !== 'parent' && !paysFees) return <Navigate to={homeFor(user.role)} replace />
+  // Students pay from their own area; the parent portal is for parent logins.
+  if (user.role === 'student' && user.features.fees) return <Navigate to="/student/fees" replace />
+  if (user.role !== 'parent') return <Navigate to={homeFor(user.role)} replace />
   // The parent portal is about fees, which are switched off for the college.
   if (!user.features.fees) {
     return (

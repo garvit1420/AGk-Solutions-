@@ -66,7 +66,7 @@ export function DashboardPage() {
         <>
           <BuildToday />
           <div className="mt-2">
-            <h2 className="text-lg font-semibold tracking-tight">School at a glance</h2>
+            <h2 className="text-lg font-semibold tracking-tight">College at a glance</h2>
             <p className="text-sm text-muted-foreground">{termLine}</p>
           </div>
         </>
@@ -180,14 +180,14 @@ export function DashboardPage() {
           <div className="grid gap-4 lg:grid-cols-5">
             <Card className="lg:col-span-3">
               <CardHeader>
-                <CardTitle>Average result by class</CardTitle>
+                <CardTitle>Average result by {user.term_label.toLowerCase()}</CardTitle>
                 <CardDescription>Mean percentage, {d.term.name}</CardDescription>
               </CardHeader>
               <CardContent>
                 <ColumnChart
-                  ariaLabel="Average percentage by class"
+                  ariaLabel={`Average percentage by ${user.term_label.toLowerCase()}`}
                   height={160}
-                  data={d.charts.class_averages.map((c) => ({ label: `Class ${c.class_number}`, value: Number(c.average) }))}
+                  data={d.charts.class_averages.map((c) => ({ label: `${user.term_label} ${c.class_number}`, value: Number(c.average) }))}
                   format={(v) => `${v.toFixed(1)}% average`}
                   scaleMax={100}
                   ticks={[
@@ -393,14 +393,14 @@ function MyClassesCard() {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>My classes</CardTitle>
-        <CardDescription>The classes you run and the ones you teach in.</CardDescription>
+        <CardTitle>My sections</CardTitle>
+        <CardDescription>The sections you coordinate and the ones you teach in.</CardDescription>
       </CardHeader>
       <CardContent className="grid gap-5">
         <div className="grid gap-3 sm:grid-cols-3">
           <Figure value={students.toLocaleString('en-IN')} label="Total students" />
-          <Figure value={String(own.length + taught.length)} label="Classes in all" />
-          <Figure value={String(taught.length)} label="Classes I teach a subject in" />
+          <Figure value={String(own.length + taught.length)} label="Sections in all" />
+          <Figure value={String(taught.length)} label="Sections I teach in" />
         </div>
       </CardContent>
     </Card>

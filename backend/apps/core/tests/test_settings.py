@@ -28,13 +28,15 @@ from apps.validation.models import Discrepancy
 MEDIA = Path(tempfile.mkdtemp(prefix="agk-settings-media-"))
 
 
-@override_settings(MEDIA_ROOT=MEDIA)
+@override_settings(MEDIA_ROOT=MEDIA, PRIVATE_MEDIA_ROOT=MEDIA / "private")
 class SettingsRegistryTests(APITestCase):
     @classmethod
     def setUpTestData(cls):
-        call_command("seed_demo", per_section=15, seed=7, stdout=io.StringIO())
+        call_command("seed_demo", per_section=15, stdout=io.StringIO())
         cls.school = School.objects.get(code="sunrise")
-        cls.term = Term.objects.get(school=cls.school)
+        # The demo turns fees on; these tests are about the defaults.
+        SchoolSetting.objects.filter(school=cls.school, key="feature.fees").delete()
+        cls.term = Term.objects.get(school=cls.school, exam_scheme__academic_year__is_current=True)
         cls.superuser = User.objects.create_superuser(username="root", password="x-12345678ab")
         cls.principal = User.objects.get(username="sunrise.principal")
 

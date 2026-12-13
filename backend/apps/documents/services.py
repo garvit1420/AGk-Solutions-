@@ -18,6 +18,7 @@ from django.utils import timezone
 from django.utils.module_loading import import_string
 
 from apps.academics.models import ExamScheme, GradeScale
+from apps.core.settings_registry import get_setting
 
 from .engine.template import all_elements, sides
 from .engine import ComputedField, PipelineSpec, Relationship, SourceTable, run_pipeline
@@ -221,7 +222,7 @@ def school_grade_bands(school):
 
 def school_pass_percent(school):
     scheme = ExamScheme.objects.filter(school=school, academic_year__is_current=True, is_active=True).first()
-    return scheme.passing_percent if scheme else Decimal("33")
+    return scheme.passing_percent if scheme else Decimal(str(get_setting(school, "result.passing_percentage")))
 
 
 def build_spec(project, sources=None):

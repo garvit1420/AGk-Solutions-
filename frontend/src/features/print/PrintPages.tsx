@@ -66,11 +66,11 @@ export function ReportCardPage() {
       }),
   })
   if (card.isPending) return <Skeleton className="m-4 h-[80vh]" />
-  if (card.isError) return <div className="p-4"><ErrorAlert error={card.error} fallback="Could not load this report card." /></div>
+  if (card.isError) return <div className="p-4"><ErrorAlert error={card.error} fallback="Could not load this grade card." /></div>
   const c = card.data
 
   return (
-    <PrintFrame title={`Report card: ${c.student.name}`}>
+    <PrintFrame title={`Grade card: ${c.student.name}`}>
       <Sheet>
         {c.status !== 'published' && (
           <div className="mb-4 border-2 border-dashed border-red-500 p-2 text-center font-semibold text-red-600">
@@ -85,10 +85,10 @@ export function ReportCardPage() {
             {[c.school.address, c.school.city, c.school.state].filter(Boolean).join(', ')}
           </p>
           <p className="text-xs">
-            Affiliated to {c.school.board} · {c.school.contact_phone} · {c.school.contact_email}
+            {c.school.contact_phone} · {c.school.contact_email}
           </p>
           <h2 className="mt-2 text-lg font-semibold">
-            Report Card · {c.term} · Session {c.academic_year}
+            Grade Card · {c.term} · Session {c.academic_year}
           </h2>
         </header>
 
@@ -101,7 +101,7 @@ export function ReportCardPage() {
               <td>{c.student.admission_number}</td>
             </tr>
             <tr>
-              <td className="py-0.5 font-semibold">Class & Section</td>
+              <td className="py-0.5 font-semibold">Section</td>
               <td>{c.student.section}</td>
               <td className="font-semibold">Roll No.</td>
               <td>{c.student.roll_number}</td>
@@ -165,7 +165,7 @@ export function ReportCardPage() {
         </div>
 
         <div className={`${cell} mt-4 min-h-14`}>
-          <div className="text-xs">Class teacher's remark</div>
+          <div className="text-xs">Class coordinator's remark</div>
           <div>{c.remark || ' '}</div>
         </div>
 
@@ -181,7 +181,7 @@ export function ReportCardPage() {
         </div>
 
         <footer className="mt-14 grid grid-cols-3 text-center text-xs">
-          <div className="mx-4 border-t border-black pt-1">Class Teacher{c.class_teacher ? ` (${c.class_teacher})` : ''}</div>
+          <div className="mx-4 border-t border-black pt-1">Class Coordinator{c.class_teacher ? ` (${c.class_teacher})` : ''}</div>
           <div className="mx-4 border-t border-black pt-1">Parent / Guardian</div>
           <div className="mx-4 border-t border-black pt-1">Principal</div>
         </footer>
@@ -212,10 +212,10 @@ export function PtmSheetPage() {
         <header className="text-center">
           <h1 className="text-xl font-bold">{p.school}</h1>
           <h2 className="font-semibold">
-            Parent–Teacher Meeting · {p.section} · {p.term}
+            Parent–Faculty Meeting · {p.section} · {p.term}
           </h2>
           <p className="text-xs">
-            Class teacher: {p.class_teacher ?? '—'}
+            Class coordinator: {p.class_teacher ?? '—'}
             {attendance &&
               ` · Minimum attendance ${Number(p.minimum_attendance_percent)}% · ${low} student(s) below minimum`}
           </p>
@@ -281,8 +281,7 @@ export function AdmitCardsPage() {
         <Sheet key={c.roll_number} breakAfter={index < a.cards.length - 1}>
           <header className="border-b-2 border-black pb-2 text-center">
             <h1 className="text-xl font-bold uppercase">{a.school}</h1>
-            <p className="text-xs">{a.board}</p>
-            <h2 className="mt-1 font-semibold">
+                        <h2 className="mt-1 font-semibold">
               ADMIT CARD · {a.term} Examination · {a.academic_year}
             </h2>
           </header>
@@ -295,7 +294,7 @@ export function AdmitCardsPage() {
                 <td>{c.admission_number}</td>
               </tr>
               <tr>
-                <td className="py-0.5 font-semibold">Class & Section</td>
+                <td className="py-0.5 font-semibold">Section</td>
                 <td>{a.section}</td>
                 <td className="font-semibold">Roll No.</td>
                 <td>{c.roll_number}</td>
@@ -364,13 +363,13 @@ export function AnnualReportCardPage() {
   if (card.isError)
     return (
       <div className="p-4">
-        <ErrorAlert error={card.error} fallback="Could not load this report card." />
+        <ErrorAlert error={card.error} fallback="Could not load this grade card." />
       </div>
     )
   const c = card.data
 
   return (
-    <PrintFrame title={`Annual report card: ${c.student.name}`}>
+    <PrintFrame title={`Annual grade card: ${c.student.name}`}>
       <Sheet>
         {c.status !== 'published' && (
           <div className="mb-4 border-2 border-dashed border-red-500 p-2 text-center font-semibold text-red-600">
@@ -383,9 +382,9 @@ export function AnnualReportCardPage() {
           <h1 className="text-2xl font-bold uppercase tracking-wide">{c.school.name}</h1>
           <p>{[c.school.address, c.school.city, c.school.state].filter(Boolean).join(', ')}</p>
           <p className="text-xs">
-            Affiliated to {c.school.board} · {c.school.contact_phone} · {c.school.contact_email}
+            {c.school.contact_phone} · {c.school.contact_email}
           </p>
-          <h2 className="mt-2 text-lg font-semibold">Annual Report Card · Session {c.academic_year}</h2>
+          <h2 className="mt-2 text-lg font-semibold">Annual Grade Card · Session {c.academic_year}</h2>
         </header>
 
         <table className="mt-4 w-full">
@@ -397,7 +396,7 @@ export function AnnualReportCardPage() {
               <td>{c.student.admission_number}</td>
             </tr>
             <tr>
-              <td className="py-0.5 font-semibold">Class & Section</td>
+              <td className="py-0.5 font-semibold">Section</td>
               <td>{c.student.section}</td>
               <td className="font-semibold">Roll No.</td>
               <td>{c.student.roll_number}</td>
@@ -482,7 +481,7 @@ export function AnnualReportCardPage() {
 
         <footer className="mt-14 grid grid-cols-3 text-center text-xs">
           <div className="mx-4 border-t border-black pt-1">
-            Class Teacher{c.class_teacher ? ` (${c.class_teacher})` : ''}
+            Class Coordinator{c.class_teacher ? ` (${c.class_teacher})` : ''}
           </div>
           <div className="mx-4 border-t border-black pt-1">Parent / Guardian</div>
           <div className="mx-4 border-t border-black pt-1">Principal</div>

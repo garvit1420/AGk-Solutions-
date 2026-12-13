@@ -96,7 +96,7 @@ class DataSource(TenantModel):
     class Kind(models.TextChoices):
         SPREADSHEET = "spreadsheet", "Spreadsheet"
         PHOTOS = "photos", "Photographs"
-        SCHOOL = "school", "School records"
+        SCHOOL = "school", "College records"
         DOCUMENT = "document", "Document"
 
     class Status(models.TextChoices):
@@ -113,7 +113,7 @@ class DataSource(TenantModel):
     stored_file = models.FileField(upload_to="document_sources/%Y/%m/", blank=True)
     file_sha256 = models.CharField(max_length=64, blank=True)
     extractor = models.CharField(max_length=40, blank=True)
-    options = models.JSONField(default=dict, blank=True, help_text="Sheet, header row, or school dataset filters.")
+    options = models.JSONField(default=dict, blank=True, help_text="Sheet, header row, or college dataset filters.")
     columns = models.JSONField(default=list)
     records = models.JSONField(default=list)
     record_count = models.PositiveIntegerField(default=0)

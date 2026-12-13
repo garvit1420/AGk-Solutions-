@@ -23,6 +23,7 @@ export default defineConfig({
     proxy: {
       '/api': { target: DJANGO, changeOrigin: false },
       '/media': { target: DJANGO, changeOrigin: false },
+      '/verify': { target: DJANGO, changeOrigin: false },
     },
   },
   build: {

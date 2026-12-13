@@ -265,7 +265,7 @@ def low_attendance(ctx):
             yield ctx.finding(
                 "R10",
                 f"{ctx.student_label(enrolment_id)} attended {present} of {working} "
-                f"days ({percent}%), below the school minimum of {minimum}%.",
+                f"days ({percent}%), below the college minimum of {minimum}%.",
                 enrolment_id=enrolment_id,
                 section_id=enrolment.section_id,
                 teacher_id=ctx.class_teacher_for.get(enrolment.section_id),

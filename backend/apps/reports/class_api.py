@@ -46,14 +46,14 @@ def _section_for(request, raw):
     if raw in (None, ""):
         section = sections.first()
         if section is None:
-            raise PermissionDenied("You are not the class teacher of any section.")
+            raise PermissionDenied("You are not the class coordinator of any section.")
         return section
     try:
         section = sections.filter(pk=int(raw)).first()
     except (TypeError, ValueError):
         section = None
     if section is None:
-        raise PermissionDenied("You are not the class teacher of this section.")
+        raise PermissionDenied("You are not the class coordinator of this section.")
     return section
 
 
@@ -223,7 +223,7 @@ class ClassRemarkView(APIView):
         _section_for(request, result.enrolment.section_id)
         if result.status == TermResult.Status.PUBLISHED:
             return Response(
-                {"detail": "This report card is published, so its remark can no longer change."}, status=409
+                {"detail": "This grade card is published, so its remark can no longer change."}, status=409
             )
         remark = data.validated_data["remark"]
         with transaction.atomic():
@@ -234,7 +234,7 @@ class ClassRemarkView(APIView):
                 school=school,
                 actor=request.user,
                 action=AuditLog.Action.REMARK_CHANGED,
-                summary=f"Remark on {result.enrolment.student.full_name}'s report card changed",
+                summary=f"Remark on {result.enrolment.student.full_name}'s grade card changed",
                 target_model="reports.TermResult",
                 target_id=str(result.pk),
                 before={"remark": before},

@@ -39,10 +39,10 @@ export function TermProvider({ children }: { children: ReactNode }) {
         title="No exam terms set up"
         description={
           user.role === 'principal' || user.role === 'admin'
-            ? 'Finish the school setup (subjects, exam structure and papers) to start using the portal.'
-            : 'The school setup is not finished yet. Please ask the principal to finish it.'
+            ? 'Finish the college setup (subjects, exam structure and papers) to start using the portal.'
+            : 'The college setup is not finished yet. Please ask the principal to finish it.'
         }
-        actionLabel={user.role === 'principal' || user.role === 'admin' ? 'Open school setup' : undefined}
+        actionLabel={user.role === 'principal' || user.role === 'admin' ? 'Open college setup' : undefined}
         onAction={() => navigate('/setup')}
       />
     )

@@ -26,6 +26,7 @@ from apps.accounts.constants import Role
 from apps.api.permissions import RolePermission
 from apps.core.tenancy import school_of
 from apps.ingestion.sheets import build_workbook
+from apps.core.settings_registry import term_label
 from apps.schools.models import Section
 from apps.schools.visibility import own_class_only
 
@@ -35,7 +36,7 @@ from .models import DataSource, DocumentAsset, DocumentKind, DocumentProject, Ge
 from .sources import SourceError, accepted_extensions
 from .sources.images import ImageRejected
 from .sources.school import DATASETS
-from .starter_templates import DEFAULT_STARTER, back_layouts, starter_list, starter_template
+from .starter_templates import DEFAULT_STARTER, back_layouts, context_for, starter_list, starter_template
 from .template_import import capabilities, import_template
 
 STUDIO_ROLES = (Role.PRINCIPAL, Role.ADMIN, Role.CLASS_TEACHER)
@@ -178,14 +179,14 @@ class MetaView(APIView):
         terms = Term.objects.filter(school=school, exam_scheme__academic_year__is_current=True).select_related("exam_scheme")
         return Response({
             "kinds": [{"value": k.value, "label": k.label} for k in DocumentKind],
-            "starters": starter_list(),
-            "back_layouts": back_layouts(),
+            "starters": starter_list(context=context_for(school)),
+            "back_layouts": back_layouts(context_for(school)),
             "default_starter": DEFAULT_STARTER,
             "capabilities": capabilities(),
             "accepted_extensions": accepted_extensions(),
             "school_datasets": [{"key": k, **v} for k, v in DATASETS.items()],
             "terms": [{"id": t.pk, "name": t.name, "scheme": t.exam_scheme.name} for t in terms],
-            "sections": [{"id": s.pk, "label": f"Class {s.class_level.number}-{s.name}"} for s in sections],
+            "sections": [{"id": s.pk, "label": f"{term_label(school)} {s.class_level.number}-{s.name}"} for s in sections],
             "school": {"name": school.name, "city": school.city, "board": school.get_board_display()},
             "review_connected": bool(services.reviewers()),
         })
@@ -223,7 +224,7 @@ class ProjectListView(APIView):
         if not name:
             name = f"Untitled {DocumentKind(kind).label.lower()}"
         starter = request.data.get("starter") or DEFAULT_STARTER.get(kind)
-        template = starter_template(starter) if starter else None
+        template = starter_template(starter, context_for(school_of(request))) if starter else None
         if template is None:
             raise ValidationError({"starter": "Unknown template."})
         project = DocumentProject.objects.create(
@@ -324,7 +325,7 @@ class ApplyStarterView(APIView):
     def post(self, request, pk):
         project = get_project(request, pk)
         key = request.data.get("starter")
-        template = starter_template(key) if key else None
+        template = starter_template(key, context_for(school_of(request))) if key else None
         if template is None:
             raise ValidationError({"starter": "Unknown template."})
         services.touch(project, request.user, template=template, template_origin=key)

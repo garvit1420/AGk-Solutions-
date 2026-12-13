@@ -78,10 +78,10 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
     title: 'Records',
     items: [
       { to: '/students', label: 'Students', icon: Users, roles: STAFF },
-      { to: '/setup', label: 'School setup', icon: Settings, roles: ['principal', 'admin'] },
-      { to: '/my-class', label: 'Class report cards', icon: School, roles: ['class_teacher'] },
-      { to: '/my-classes', label: 'My classes', icon: GraduationCap, roles: ['class_teacher', 'subject_teacher'] },
-      { to: '/my-classes', label: 'Class assignments', icon: GraduationCap, roles: ['principal', 'admin'] },
+      { to: '/setup', label: 'College setup', icon: Settings, roles: ['principal', 'admin'] },
+      { to: '/my-class', label: 'Section grade cards', icon: School, roles: ['class_teacher'] },
+      { to: '/my-classes', label: 'My sections', icon: GraduationCap, roles: ['class_teacher', 'subject_teacher'] },
+      { to: '/my-classes', label: 'Teaching assignments', icon: GraduationCap, roles: ['principal', 'admin'] },
     ],
   },
 ]
@@ -225,7 +225,7 @@ function Shell() {
             <div className="truncate text-xs text-sidebar-foreground/70">
               {user.role_label}
               {user.class_sections.length > 0 &&
-                ` · ${user.class_sections.map((s) => s.label.replace('Class ', '')).join(', ')}`}
+                ` · ${user.class_sections.map((s) => s.label.replace(`${user.term_label} `, '')).join(', ')}`}
             </div>
           </div>
           <Link

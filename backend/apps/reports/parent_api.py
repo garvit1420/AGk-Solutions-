@@ -29,7 +29,7 @@ def _own_published(model, request, pk, related):
     if result.status == model.Status.WITHHELD:
         reason = result.withheld_reason or "Fees are pending."
         return result, Response(
-            {"detail": f"This report card is on hold: {reason} The school will release it once it is cleared."},
+            {"detail": f"This grade card is on hold: {reason} The college will release it once it is cleared."},
             status=403,
         )
     return result, None

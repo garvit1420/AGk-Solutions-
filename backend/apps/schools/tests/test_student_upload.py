@@ -64,7 +64,7 @@ class StudentUploadTests(APITestCase):
         self.assertEqual(aarav.gender, "male")
         self.assertEqual(aarav.date_of_birth, date(2014, 5, 12))
         enrolment = Enrolment.objects.get(student=aarav)
-        self.assertEqual(str(enrolment.section), "Class 7 - A")
+        self.assertEqual(str(enrolment.section), "Semester 7 - A")
         self.assertEqual(enrolment.academic_year, self.year)
         self.assertEqual(
             sorted(Enrolment.objects.values_list("roll_number", flat=True)), [1, 2],
@@ -112,7 +112,7 @@ class StudentUploadTests(APITestCase):
         columns = {(e["row"], e["column"]) for e in response.json()["errors"]}
         self.assertEqual(
             columns,
-            {(3, "First Name"), (4, "Class"), (5, "Guardian Phone"), (6, "Date of Birth"),
+            {(3, "First Name"), (4, "Semester"), (5, "Guardian Phone"), (6, "Date of Birth"),
              (7, "Guardian Email"), (8, "Admission No")},
         )
         self.assertFalse(Student.objects.exists(), "nothing may be written from a rejected sheet")
@@ -138,7 +138,7 @@ class StudentUploadTests(APITestCase):
     def test_missing_required_column_is_reported(self):
         response = self.upload(self.sheet([["1001", "Aarav"]], headers=["Admission No", "First Name"]))
         self.assertEqual(response.status_code, 400)
-        self.assertIn("Class", response.json()["errors"][0]["column"])
+        self.assertIn("Semester", response.json()["errors"][0]["column"])
 
     def test_school_without_a_current_year_gets_a_clear_message(self):
         AcademicYear.objects.update(is_current=False)

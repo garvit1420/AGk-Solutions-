@@ -45,7 +45,7 @@ export async function openCheckout(order: CheckoutOrder, description: string): P
       order_id: order.order_id,
       amount: order.amount,
       currency: order.currency,
-      name: 'School fees',
+      name: 'College fees',
       description,
       handler: (response: CheckoutResult) => resolve(response),
       modal: { ondismiss: () => reject(new Error('Payment cancelled. You have not been charged.')) },

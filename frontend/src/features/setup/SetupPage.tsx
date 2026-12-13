@@ -3,8 +3,9 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Check, Loader2, Plus, X } from 'lucide-react'
 import { Link } from 'react-router'
 
-import { ErrorAlert, PageHeader, SuccessAlert, Textarea, ToneBadge } from '@/components/common'
+import { ErrorAlert, PageHeader, Select, SuccessAlert, Textarea, ToneBadge } from '@/components/common'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { useCurrentUser } from '@/features/auth/currentUser'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
@@ -17,6 +18,7 @@ const DEFAULT_SUBJECTS = 'English\nHindi\nMathematics\nScience\nSocial Science'
 
 /** The principal's checklist: everything a school needs before teachers can enter marks. */
 export function SetupPage() {
+  const period = useCurrentUser().term_label.toLowerCase()
   const queryClient = useQueryClient()
   const status = useQuery({
     queryKey: ['setup'],
@@ -41,8 +43,8 @@ export function SetupPage() {
   return (
     <div className="grid gap-4">
       <PageHeader
-        title="School setup"
-        description="Do these four steps once, in order. After that teachers can choose their classes and enter marks. Every step is safe to repeat: nothing that already exists is changed or duplicated."
+        title="College setup"
+        description="Do these four steps once, in order. After that teachers can choose their sections and enter marks. Every step is safe to repeat: nothing that already exists is changed or duplicated."
         actions={
           <Link to="/" className={buttonVariants({ variant: 'outline', size: 'sm' })}>
             Back to dashboard
@@ -57,7 +59,7 @@ export function SetupPage() {
           <Step n={1} title="Academic year" done={hasYear}>
             <YearStep status={data} onDone={refresh} />
           </Step>
-          <Step n={2} title="Subjects for each class" done={subjectsDone}>
+          <Step n={2} title={`Subjects for each ${period}`} done={subjectsDone}>
             <SubjectsStep classes={classes} onDone={refresh} />
           </Step>
           <Step n={3} title="Exam structure" done={schemeDone}>
@@ -134,6 +136,7 @@ function YearStep({ status, onDone }: { status: SetupStatus; onDone: () => void 
 // --- step 2 -------------------------------------------------------------------
 
 function SubjectsStep({ classes, onDone }: { classes: SetupClass[]; onDone: () => void }) {
+  const period = useCurrentUser().term_label.toLowerCase()
   const [text, setText] = useState(DEFAULT_SUBJECTS)
   // Until the principal chooses, every class that has no subjects yet is ticked.
   const [picked, setPicked] = useState<Set<number> | null>(null)
@@ -161,11 +164,11 @@ function SubjectsStep({ classes, onDone }: { classes: SetupClass[]; onDone: () =
   if (classes.length === 0) {
     return (
       <Hint>
-        There are no classes yet. Upload your students first, on the{' '}
+        There are no {period}s yet. Upload your students first, on the{' '}
         <Link to="/students" className="font-medium text-foreground underline">
           Students page
         </Link>
-        , and the classes and sections are created from that sheet.
+        , and the {period}s and sections are created from that sheet.
       </Hint>
     )
   }
@@ -179,14 +182,14 @@ function SubjectsStep({ classes, onDone }: { classes: SetupClass[]; onDone: () =
 
   return (
     <>
-      <Hint>Type one subject per line. They are added to every class you tick. Subjects a class already has are skipped.</Hint>
+      <Hint>Type one subject per line. They are added to every {period} you tick. Subjects already there are skipped.</Hint>
       <div className="grid gap-4 md:grid-cols-2">
         <label className="grid gap-1 text-sm">
           Subjects (one per line)
           <Textarea rows={7} value={text} onChange={(e) => setText(e.target.value)} />
         </label>
         <fieldset className="grid content-start gap-1.5 text-sm">
-          <legend className="mb-1">Add to these classes</legend>
+          <legend className="mb-1">Add to these {period}s</legend>
           {classes.map((c) => (
             <label key={c.id} className="flex items-center gap-2">
               <input type="checkbox" checked={chosen.has(c.id)} onChange={() => toggle(c.id)} />
@@ -201,7 +204,7 @@ function SubjectsStep({ classes, onDone }: { classes: SetupClass[]; onDone: () =
       <div>
         <Button disabled={add.isPending || chosen.size === 0} onClick={() => add.mutate()}>
           {add.isPending && <Loader2 className="animate-spin" aria-hidden />} Add subjects to {chosen.size}{' '}
-          {chosen.size === 1 ? 'class' : 'classes'}
+          {chosen.size === 1 ? period : `${period}s`}
         </Button>
       </div>
       {notice && <SuccessAlert>{notice}</SuccessAlert>}
@@ -215,6 +218,8 @@ function SubjectsStep({ classes, onDone }: { classes: SetupClass[]; onDone: () =
 interface DraftExam {
   name: string
   max: string
+  /** Which column the marks appear in; left out, it is read from the name. */
+  part?: string
 }
 interface DraftTerm {
   name: string
@@ -224,24 +229,25 @@ interface DraftTerm {
 
 const DEFAULT_TERMS: DraftTerm[] = [
   {
-    name: 'Term 1',
+    name: 'Odd Semester',
     weight: '50',
     exams: [
-      { name: 'Periodic Test', max: '20' },
-      { name: 'Half Yearly Exam', max: '80' },
+      { name: 'Midterm', max: '30' },
+      { name: 'End Term', max: '70' },
     ],
   },
   {
-    name: 'Term 2',
+    name: 'Even Semester',
     weight: '50',
     exams: [
-      { name: 'Periodic Test', max: '20' },
-      { name: 'Annual Exam', max: '80' },
+      { name: 'Midterm', max: '30' },
+      { name: 'End Term', max: '70' },
     ],
   },
 ]
 
 function SchemeStep({ status, onDone }: { status: SetupStatus; onDone: () => void }) {
+  const period = useCurrentUser().term_label.toLowerCase()
   const open = status.classes.filter((c) => !c.scheme)
   const [terms, setTerms] = useState<DraftTerm[]>(DEFAULT_TERMS)
   const [picked, setPicked] = useState<Set<number> | null>(null)
@@ -260,7 +266,7 @@ function SchemeStep({ status, onDone }: { status: SetupStatus; onDone: () => voi
           terms: terms.map((t) => ({
             name: t.name,
             weight_percent: t.weight,
-            components: t.exams.map((e) => ({ name: e.name, max_marks: e.max })),
+            components: t.exams.map((e) => ({ name: e.name, max_marks: e.max, part: e.part ?? '' })),
           })),
         },
       }),
@@ -310,9 +316,9 @@ function SchemeStep({ status, onDone }: { status: SetupStatus; onDone: () => voi
 
       {!status.year && <Hint>Finish step 1 first.</Hint>}
       {status.year && open.length === 0 && status.classes.length > 0 && (
-        <Hint>Every class has an exam structure. To change one later, ask your administrator.</Hint>
+        <Hint>Every {period} has an exam structure. To change one later, ask your administrator.</Hint>
       )}
-      {status.year && status.classes.length === 0 && <Hint>Upload your students first, so the classes exist.</Hint>}
+      {status.year && status.classes.length === 0 && <Hint>Upload your students first, so the {period}s and sections exist.</Hint>}
 
       {status.year && open.length > 0 && (
         <>
@@ -362,6 +368,15 @@ function SchemeStep({ status, onDone }: { status: SetupStatus; onDone: () => voi
                         onChange={(ev) => updateExam(ti, ei, { max: ev.target.value })}
                         className="w-24"
                       />
+                    </label>
+                    <label className="grid gap-1 text-sm">
+                      Counts as
+                      <Select value={e.part ?? ''} onChange={(ev) => updateExam(ti, ei, { part: ev.target.value })}>
+                        <option value="">Decide from the name</option>
+                        <option value="internal">Internal</option>
+                        <option value="external">External</option>
+                        <option value="practical">Practical</option>
+                      </Select>
                     </label>
                     {t.exams.length > 1 && (
                       <Button
@@ -415,7 +430,7 @@ function SchemeStep({ status, onDone }: { status: SetupStatus; onDone: () => voi
           </fieldset>
           <label className="grid max-w-sm gap-1 text-sm">
             Name (optional)
-            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Classes 6 to 8" />
+            <Input value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. B.Tech 2026-27" />
           </label>
           <div>
             <Button disabled={create.isPending || chosen.size === 0 || total !== 100} onClick={() => create.mutate()}>
@@ -446,7 +461,7 @@ function PapersStep({ status, ready, onDone }: { status: SetupStatus; ready: boo
   return (
     <>
       <Hint>
-        A paper is one exam of one subject for one section, for example Maths Half Yearly for Class 7 - A. This makes
+        A paper is one exam of one subject for one section, for example Data Structures Midterm for section CSE-A. This makes
         every paper that is missing. Run it again whenever you add a section or a subject.
       </Hint>
       <ul className="grid gap-1 text-sm">
@@ -475,7 +490,7 @@ function PapersStep({ status, ready, onDone }: { status: SetupStatus; ready: boo
       </div>
       {result && result.created > 0 && (
         <SuccessAlert>
-          Created {result.created} papers. Teachers can now choose their classes under &ldquo;My classes&rdquo; and
+          Created {result.created} papers. Teachers can now choose their sections under &ldquo;My sections&rdquo; and
           enter marks.
         </SuccessAlert>
       )}

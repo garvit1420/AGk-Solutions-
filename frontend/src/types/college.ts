@@ -121,18 +121,7 @@ export interface MySubjectDetail {
   papers: { id: number; exam_name: string; exam_date: string | null; max_marks: number; marks: number | null }[]
 }
 
-export type AnalysisStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled'
-
-export interface AnalysisSummary {
-  id: number
-  subject: number
-  subject_name: string
-  status: AnalysisStatus
-  step: string
-  error: string
-  created_at: string
-  finished_at: string | null
-}
+export type AnalysisStatus = 'queued' | 'running' | 'done' | 'failed' | 'cancelled' | 'released'
 
 export interface AnalysisResult {
   summary: string
@@ -157,15 +146,55 @@ export interface AnalysisResult {
   limitations: string[]
 }
 
-export interface AnalysisDetail extends AnalysisSummary {
-  steps: { seq: number; name: string; status: 'running' | 'done' | 'failed' }[]
-  result_json: AnalysisResult | null
-}
-
 export interface Weakness {
   subject: number
   subject_name: string
   topic: string
   times_seen: number
   last_seen_at: string
+}
+
+export interface BatchRow {
+  id: number
+  status: 'running' | 'done' | 'cancelled'
+  total: number
+  done: number
+  failed: number
+  created_at: string
+}
+
+export interface BatchItem {
+  id: number
+  student: string
+  roll_no: number | null
+  status: AnalysisStatus
+  step: string
+  error: string
+}
+
+export interface BatchDetail extends BatchRow {
+  paper_id: number
+  items: BatchItem[]
+}
+
+export interface AnalysisReview extends BatchItem {
+  batch_id: number
+  teacher_note: string
+  edited: boolean
+  released_at: string | null
+  result_json: AnalysisResult | null
+}
+
+export interface FeedbackRow {
+  id: number
+  subject: number
+  subject_name: string
+  exam_name: string
+  released_at: string
+}
+
+export interface FeedbackDetail extends FeedbackRow {
+  result_json: AnalysisResult
+  teacher_note: string
+  edited: boolean
 }

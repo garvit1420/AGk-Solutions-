@@ -6,6 +6,8 @@ from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from apps.academics.models import AssessmentComponent
+from apps.core.settings_registry import get_setting
 from apps.api.permissions import CanConfigureSchool
 from apps.core.tenancy import school_of
 
@@ -33,6 +35,8 @@ class ComponentSerializer(serializers.Serializer):
     max_marks = serializers.DecimalField(
         max_digits=6, decimal_places=2, min_value=Decimal("0.01"), max_value=Decimal("1000")
     )
+    # Left out: worked out from the name.
+    part = serializers.ChoiceField(choices=AssessmentComponent.Part.values, required=False, allow_blank=True)
 
 
 class TermSerializer(serializers.Serializer):
@@ -47,7 +51,7 @@ class SchemeSerializer(serializers.Serializer):
     name = serializers.CharField(max_length=120, required=False, allow_blank=True)
     class_levels = serializers.ListField(child=serializers.IntegerField(min_value=1), min_length=1, max_length=12)
     passing_percent = serializers.DecimalField(
-        max_digits=5, decimal_places=2, min_value=Decimal("1"), max_value=Decimal("100"), default=Decimal("33")
+        max_digits=5, decimal_places=2, min_value=Decimal("1"), max_value=Decimal("100"), required=False
     )
     terms = TermSerializer(many=True, min_length=1, max_length=setup.MAX_TERMS)
 
@@ -107,7 +111,8 @@ class SetupSchemeView(APIView):
                 v.get("name", ""),
                 v["class_levels"],
                 [dict(t, components=[dict(c) for c in t["components"]]) for t in v["terms"]],
-                v["passing_percent"],
+                v.get("passing_percent")
+                or Decimal(str(get_setting(school_of(request), "result.passing_percentage"))),
             )
         except setup.SetupError as exc:
             return _refusal(exc)

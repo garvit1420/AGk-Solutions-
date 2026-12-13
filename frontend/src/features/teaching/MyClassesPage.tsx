@@ -76,11 +76,11 @@ export function MyClassesPage() {
   return (
     <div className="grid gap-4">
       <PageHeader
-        title={canChoose ? 'My classes' : 'Class assignments'}
+        title={canChoose ? 'My sections' : 'Teaching assignments'}
         description={
           canChoose
-            ? `Choose the classes and subjects you teach${data ? ` in ${data.academic_year}` : ''}. Each one can have only one teacher, and you can enter marks only for the ones you choose.`
-            : 'Who teaches which subject in each section. You can release a class so the right teacher can choose it.'
+            ? `Choose the sections and subjects you teach${data ? ` in ${data.academic_year}` : ''}. Each one can have only one teacher, and you can enter marks only for the ones you choose.`
+            : 'Who teaches which subject in each section. You can release a subject so the right teacher can choose it.'
         }
       />
 
@@ -88,32 +88,32 @@ export function MyClassesPage() {
         <Alert>
           <AlertDescription className="flex flex-wrap items-center gap-3 text-foreground">
             <span>
-              You are the class teacher of{' '}
-              <strong>{user.class_sections.map((s) => s.label).join(', ')}</strong>. Its marks and report cards are on
+              You are the class coordinator of{' '}
+              <strong>{user.class_sections.map((s) => s.label).join(', ')}</strong>. Its marks and grade cards are on
               a separate page.
             </span>
             <Link to="/my-class" className={buttonVariants({ size: 'sm' })}>
-              Open my class
+              Open my section
             </Link>
           </AlertDescription>
         </Alert>
       )}
 
       {notice && <SuccessAlert>{notice}</SuccessAlert>}
-      <ErrorAlert error={teaching.error} fallback="Could not load the classes." />
-      <ErrorAlert error={claim.error} fallback="Could not choose this class." />
-      <ErrorAlert error={release.error} fallback="Could not release this class." />
+      <ErrorAlert error={teaching.error} fallback="Could not load the sections." />
+      <ErrorAlert error={claim.error} fallback="Could not choose this subject." />
+      <ErrorAlert error={release.error} fallback="Could not release this subject." />
 
       {canChoose && (
         <Card className="py-4">
           <CardHeader className="pb-0">
-            <CardTitle className="text-base">Classes I teach ({mine.length})</CardTitle>
+            <CardTitle className="text-base">Sections I teach ({mine.length})</CardTitle>
           </CardHeader>
           <CardContent>
             {teaching.isPending && <Skeleton className="h-8" />}
             {data && mine.length === 0 && (
               <p className="text-sm text-muted-foreground">
-                You have not chosen any class yet. Pick a class below, then mark the subjects you teach in it.
+                You have not chosen any section yet. Pick a section below, then mark the subjects you teach in it.
               </p>
             )}
             <ul className="flex flex-wrap gap-2">
@@ -147,9 +147,9 @@ export function MyClassesPage() {
       <Card className="py-4">
         <CardContent className="grid gap-4">
           <label className="grid max-w-xs gap-1 text-sm">
-            {canChoose ? 'Choose a class' : 'Class'}
+            {canChoose ? 'Choose a section' : 'Section'}
             <Select value={sectionId} onChange={(e) => setSectionId(e.target.value)}>
-              <option value="">Select a class…</option>
+              <option value="">Select a section…</option>
               {sections.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}
@@ -171,7 +171,7 @@ export function MyClassesPage() {
                 {chosen.subjects.length === 0 && (
                   <TableRow>
                     <TableCell colSpan={3} className="py-8 text-center text-muted-foreground">
-                      No subjects are set up for this class yet.
+                      No subjects are set up for this section yet.
                     </TableCell>
                   </TableRow>
                 )}
@@ -211,7 +211,7 @@ export function MyClassesPage() {
             </Table>
           )}
           {data && !chosen && (
-            <p className="text-sm text-muted-foreground">Select a class to see its subjects.</p>
+            <p className="text-sm text-muted-foreground">Select a section to see its subjects.</p>
           )}
         </CardContent>
       </Card>

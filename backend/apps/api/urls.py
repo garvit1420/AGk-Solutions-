@@ -8,6 +8,10 @@ from apps.exams import api as exams_api
 from apps.exams import teacher_api
 from apps.fees import api as fees_api
 from apps.fees import parent_api
+from apps.fees import student_api as student_fees
+from apps.queries import api as queries
+from apps.reports import marksheet
+from apps.schools import profile_api
 from apps.reports import api as reports_api
 from apps.reports import class_api, college_api
 from apps.reports import parent_api as reports_parent_api
@@ -60,6 +64,37 @@ urlpatterns = [
     path("fees/upload/", gated("fees", fees_api.FeeUploadView.as_view()), name="fee-upload"),
     path("fees/receipts/", gated("fees", fees_api.ReceiptFeedView.as_view()), name="fee-receipts"),
     # Parent portal
+    path("me/fees/", gated("fees", student_fees.MyFeesView.as_view()), name="my-fees"),
+    path("me/fees/pay/", gated("fees", student_fees.MyFeePayView.as_view()), name="my-fees-pay"),
+    path("me/fees/verify/", gated("fees", student_fees.MyFeeVerifyView.as_view()), name="my-fees-verify"),
+    path(
+        "me/fees/receipts/<int:pk>/pdf/",
+        gated("fees", student_fees.MyReceiptPdfView.as_view()),
+        name="my-receipt-pdf",
+    ),
+    # Not gated: a payment already taken must be recorded whatever the flag says.
+    path("payments/razorpay/webhook/", student_fees.RazorpayWebhookView.as_view(), name="razorpay-webhook"),
+    path("me/queries/", queries.MyQueryListView.as_view(), name="my-queries"),
+    path("me/queries/<int:pk>/", queries.MyQueryDetailView.as_view(), name="my-query"),
+    path("me/queries/<int:pk>/withdraw/", queries.MyQueryWithdrawView.as_view(), name="my-query-withdraw"),
+    path("me/queries/<int:pk>/verify/", queries.MyQueryVerifyFeeView.as_view(), name="my-query-verify"),
+    path("me/queries/<int:pk>/proofs/<int:proof_id>/", queries.MyQueryProofView.as_view(), name="my-query-proof"),
+    path("me/copies/<int:grant_id>/pages/<int:number>/", queries.MyCopyPageView.as_view(), name="my-copy-page"),
+    path("papers/<int:pk>/scanned-copies/", queries.ScannedCopyView.as_view(), name="scanned-copies"),
+    path("queries/", queries.QueryInboxView.as_view(), name="query-inbox"),
+    path("queries/<int:pk>/", queries.QueryReviewView.as_view(), name="query-review"),
+    path("queries/<int:pk>/status/", queries.QueryStatusView.as_view(), name="query-status"),
+    path(
+        "queries/<int:pk>/resolve-with-marks/",
+        queries.QueryResolveMarksView.as_view(),
+        name="query-resolve-marks",
+    ),
+    path("queries/<int:pk>/proofs/<int:proof_id>/", queries.QueryReviewProofView.as_view(), name="query-proof"),
+    path("me/profile/", profile_api.MyProfileView.as_view(), name="my-profile"),
+    path("me/photo/", profile_api.MyPhotoView.as_view(), name="my-photo"),
+    path("me/marksheet/<int:semester>/pdf/", marksheet.MyMarksheetView.as_view(), name="my-marksheet"),
+    path("exam-cell/students/", profile_api.ExamCellStudentsView.as_view(), name="exam-cell-students"),
+    path("exam-cell/students/<int:pk>/photo/", profile_api.ExamCellPhotoView.as_view(), name="exam-cell-photo"),
     path("parent/children/", gated("fees", parent_api.ChildrenView.as_view()), name="parent-children"),
     path("parent/pay/", gated("fees", parent_api.PayView.as_view()), name="parent-pay"),
     path("parent/pay/verify/", gated("fees", parent_api.VerifyPaymentView.as_view()), name="parent-pay-verify"),
@@ -88,14 +123,22 @@ urlpatterns = [
     # College model: results for students and teachers
     path("me/terms/", college_api.MyTermsView.as_view(), name="my-terms"),
     path("me/stats/", college_api.MyStatsView.as_view(), name="my-stats"),
+    path("me/semesters/", college_api.MySemestersView.as_view(), name="my-semesters"),
+    path("me/tabulation/", college_api.MyTabulationView.as_view(), name="my-tabulation"),
     path("me/subjects/", college_api.MySubjectsView.as_view(), name="my-subjects"),
     path("me/subjects/<int:pk>/", college_api.MySubjectDetailView.as_view(), name="my-subject"),
     path("teacher/results/", college_api.TeacherResultsView.as_view(), name="teacher-results"),
     path("results/<int:pk>/feedback/", college_api.ResultFeedbackView.as_view(), name="result-feedback"),
     # AI study analysis (students only)
-    path("me/analyses/", analysis_views.AnalysisListView.as_view(), name="analyses"),
-    path("me/analyses/<int:pk>/", analysis_views.AnalysisDetailView.as_view(), name="analysis"),
-    path("me/analyses/<int:pk>/cancel/", analysis_views.AnalysisCancelView.as_view(), name="analysis-cancel"),
+    path("me/feedback/", analysis_views.MyFeedbackListView.as_view(), name="my-feedback"),
+    path("me/feedback/<int:pk>/", analysis_views.MyFeedbackDetailView.as_view(), name="my-feedback-detail"),
+    path("papers/<int:pk>/analysis-batches/", analysis_views.PaperBatchView.as_view(), name="analysis-batches"),
+    path("papers/<int:pk>/analysis-summary/", analysis_views.PaperSummaryView.as_view(), name="analysis-summary"),
+    path("analysis-batches/<int:pk>/", analysis_views.BatchDetailView.as_view(), name="analysis-batch"),
+    path("analysis-batches/<int:pk>/release/", analysis_views.BatchReleaseView.as_view(), name="batch-release"),
+    path("analysis-batches/<int:pk>/cancel/", analysis_views.BatchCancelView.as_view(), name="batch-cancel"),
+    path("analyses/<int:pk>/", analysis_views.AnalysisReviewView.as_view(), name="analysis-review"),
+    path("analyses/<int:pk>/release/", analysis_views.AnalysisReleaseView.as_view(), name="analysis-release"),
     path("me/weaknesses/", analysis_views.WeaknessListView.as_view(), name="weaknesses"),
     # Discrepancy engine
     path("validation/rules/", validation_api.RuleListView.as_view(), name="validation-rules"),

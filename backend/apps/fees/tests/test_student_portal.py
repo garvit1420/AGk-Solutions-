@@ -18,8 +18,6 @@ class StudentPortalTests(ParentFixtures):
         body = self.create_student_logins().json()
         mine = next(x for x in body["logins"] if x["username"] == {"1001": "alpha.aarav", "1002": "alpha.diya"}[admission])
         student = User.objects.get(username=mine["username"])
-        student.must_change_password = False
-        student.save(update_fields=["must_change_password"])
         self.client.force_authenticate(student)
         return student, mine
 
@@ -28,12 +26,16 @@ class StudentPortalTests(ParentFixtures):
         self.assertEqual(r.status_code, 200, r.content)
         body = r.json()
         self.assertEqual(body["created"], 4)
+        passwords = [x["password"] for x in body["logins"]]
+        self.assertEqual(len(set(passwords)), 4, "every password is different")
         row = next(x for x in body["logins"] if x["username"] == "alpha.aarav")
-        self.assertEqual(row["password"], "1", "the roll number is the starting password")
+        self.assertEqual(len(row["password"]), 10)
+        self.assertIn(f"alpha.aarav,{row['password']}", body["csv"])
         user = User.objects.get(username="alpha.aarav")
         self.assertEqual(user.role, Role.STUDENT)
-        self.assertTrue(user.check_password("1"))
-        self.assertTrue(user.must_change_password)
+        self.assertTrue(user.check_password(row["password"]))
+        self.assertFalse(user.must_change_password)
+        self.assertEqual(user.student.first_name, "Aarav")
         self.assertEqual(self.create_student_logins().json()["created"], 0, "never re-issued")
 
     def test_only_principal_or_admin_can_create_student_logins(self):
@@ -45,12 +47,6 @@ class StudentPortalTests(ParentFixtures):
         body = self.client.get("/api/parent/children/").json()
         self.assertEqual([c["name"] for c in body["children"]], ["Aarav"])
         self.assertEqual(body["children"][0]["outstanding"], "5000.00")
-
-    def test_student_must_change_the_temporary_password_first(self):
-        body = self.create_student_logins().json()
-        mine = next(x for x in body["logins"] if x["username"] == "alpha.aarav")
-        self.client.force_authenticate(User.objects.get(username=mine["username"]))
-        self.assertEqual(self.client.get("/api/parent/children/").status_code, 403)
 
     def test_student_can_pay_their_own_fees_but_not_a_classmates(self):
         self.login_as_student("1001")

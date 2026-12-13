@@ -10,7 +10,7 @@ from decimal import Decimal, InvalidOperation
 from django.db import transaction
 from rest_framework.exceptions import PermissionDenied
 
-from apps.accounts.permissions import can_mark_paper
+from apps.accounts.permissions import can_mark_paper, teacher_of
 from apps.audit.models import AuditLog
 from apps.core.settings_registry import get_setting
 from apps.reports.models import TermResult
@@ -72,7 +72,7 @@ def clean_reason(reason):
 
 
 @transaction.atomic
-def upsert_marks(teacher, paper, rows, reason=None):
+def upsert_marks(teacher, paper, rows, reason=None, *, as_exam_cell=False, correcting_published=False):
     """Creates or changes marks for ``paper``.
 
     ``rows`` is a list of ``{"student_id", "marks", "reason"?}``. Changing an
@@ -80,8 +80,13 @@ def upsert_marks(teacher, paper, rows, reason=None):
     revision. Every row is checked before anything is written.
 
     Returns a list of ``{"student_id", "mark_id", "marks", "action"}``.
+
+    The last two arguments are for resolving a student's query: the exam cell
+    need not teach the paper, and a published mark may be corrected.
     """
-    if not can_mark_paper(teacher, paper):
+    cell = teacher_of(teacher) if as_exam_cell else None
+    exam_cell = cell is not None and cell.is_exam_cell and cell.school_id == paper.school_id
+    if not exam_cell and not can_mark_paper(teacher, paper):
         raise PermissionDenied("You are not assigned to this paper.")
 
     enrolments = {e.student_id: e for e in eligible_enrolments(paper)}
@@ -132,7 +137,8 @@ def upsert_marks(teacher, paper, rows, reason=None):
     results = TermResult.objects.filter(
         school=paper.school_id, term=paper.component.term_id, enrolment_id__in=changed_ids
     )
-    if changed_ids and not get_setting(paper.school, "marks.allow_edit_after_compute"):
+    locked = not correcting_published and not get_setting(paper.school, "marks.allow_edit_after_compute")
+    if changed_ids and locked:
         if (
             paper.status == Exam.Status.PUBLISHED
             or results.filter(status=TermResult.Status.PUBLISHED).exists()
