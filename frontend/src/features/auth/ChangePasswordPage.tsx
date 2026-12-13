@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, KeyRound, Loader2 } from 'lucide-react'
-import { useNavigate } from 'react-router'
+import { Navigate, useNavigate } from 'react-router'
 
 import { Logo } from '@/components/Logo'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -42,6 +42,9 @@ export function ChangePasswordPage() {
       setConfirm('')
     },
   })
+
+  // Parents share the student login, so only the college office may reset it.
+  if (user.role === 'student') return <Navigate to="/student" replace />
 
   const mismatch = confirm !== '' && next !== confirm
   const fieldErrors = change.error instanceof ApiError ? change.error.fieldErrors : {}

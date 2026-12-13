@@ -1,6 +1,6 @@
 # AGK Results
 
-**Exam results for a college: checked marks, ranks and feedback, and AI study help.** Teachers enter marks, a discrepancy engine catches mistakes, results are computed with ranks and percentiles, and students see where they stand. A student can also upload a question paper and answer sheet to get an estimate of what to work on.
+**Exam results for a college: checked marks, ranks and feedback, and a student portal.** Teachers enter marks, a discrepancy engine catches mistakes, results are computed with ranks and percentiles, and students see where they stand, raise queries, pay fees and download a provisional marksheet. Teachers can run an AI reading of answer sheets and release the feedback after checking it.
 
 Minor project, 7th semester B.Tech CSE, MBM University Jodhpur.  
 **Team**: Er. Avnee Dadhich, Er. Garvit Chourasia, Er. Kuldeep Rajpurohit.
@@ -19,14 +19,16 @@ Results cannot be published while a blocking discrepancy is open. Publishing re-
 - **Marks**: one row or many at once, or an Excel template. Changing a saved mark needs a reason and is kept in a history.
 - **Results**: percentage, grade, department and college rank, percentile, mean, standard deviation, variance, z-score, topper marks and written feedback that the teacher can edit.
 - **Discrepancy rules**: eight are on by default. Attendance and fee rules return when those features are switched on.
-- **Study analysis**: an AI estimate of weak topics and what to practise. It never changes marks.
+- **Study analysis**: an AI estimate of weak topics, run by the teacher on the paper page, edited if needed and then released to students. It never changes marks.
+- **Student portal**: semester marks with SGPA/CGPA and backlogs, statistics, fees (Razorpay test mode or a simulated gateway), queries (discrepancy, re-evaluation, answer sheet viewing, profile correction), released feedback, and a provisional marksheet PDF that anyone can check at `/verify/<code>/`.
 
 ## 2. Roles
 
 | Role | Signs in to |
 |---|---|
-| Teacher | My papers, marks entry, results and feedback for the sections they teach |
-| Student | Own results, subject detail, study analysis |
+| Teacher | My papers, marks entry, AI analysis, scanned copies, queries and results for the sections they teach |
+| Exam-cell teacher | All queries, answer sheet approvals and student photos (set `is_exam_cell` in `/admin/`) |
+| Student | Own results, fees, queries, feedback, profile and marksheet. Students cannot change their password |
 | Principal | Everything in the office screens, including publishing |
 | School Admin | Setup, students and office screens |
 | Class Teacher, Subject Teacher | Office screens limited to their own section or subjects (school model) |
@@ -49,7 +51,7 @@ pip install -r requirements.txt
 cp .env.example .env               # then set SECRET_KEY
 python -c "from django.core.management.utils import get_random_secret_key as k; print(k())"
 python manage.py migrate
-python manage.py seed_demo --reset
+python manage.py seed_demo --reset    # DEMO_MODE=True in .env gives the password in DEMO_LOGINS.md
 python manage.py createsuperuser   # only if you need /admin/ or settings
 python manage.py runserver
 ```
@@ -64,7 +66,13 @@ npm run dev
 
 Open http://127.0.0.1:5173.
 
-The demo is one college with 3 departments, semesters 3 and 5, 360 students, 9 teachers and 27 planted errors. `--per-section N` changes the class size (default 30). Logins are in [DEMO_LOGINS.md](DEMO_LOGINS.md).
+The demo is one college with 3 departments, semesters 3 and 5 with a published earlier semester each, 360 students, 9 teachers, fees, a few queries and 27 planted errors. `--per-section N` changes the class size (default 30). Logins are in [DEMO_LOGINS.md](DEMO_LOGINS.md).
+
+Without `DEMO_MODE=True` every login gets its own random password, written once to `backend/demo_credentials.csv` (not committed). To give a student a new one:
+
+```bash
+python manage.py reset_student_password <username>
+```
 
 To recompute results after marks change:
 
@@ -76,7 +84,17 @@ python manage.py compute_results <term_id> [--department CSE]
 
 Environment variables (`backend/.env`, never committed): `FEATURE_FEES`, `FEATURE_ATTENDANCE` (both off), `AI_API_KEY`, `AI_BASE_URL`, `ANALYSIS_MODE`, `PRIVATE_MEDIA_ROOT`. See `backend/.env.example`.
 
-College settings (grade bands, pass mark, rules, AI limits, display name) are changed by a superuser in `/admin/` or with `PATCH /api/settings/`.
+Also: `DEMO_MODE`, `PAYMENT_GATEWAY` with `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`, `PUBLIC_BASE_URL`, `MARKSHEET_SIGN_P12` and `MARKSHEET_SIGN_PASSWORD`.
+
+College settings (grade bands, pass mark, rules, fees, query window, AI limits, display name) are changed by a superuser in `/admin/` or with `PATCH /api/settings/`.
+
+### Online fee payment
+
+`PAYMENT_GATEWAY=simulated` (the default) takes no money. For Razorpay test mode set it to `razorpay`, put `rzp_test_` keys in `backend/.env`, and in the Razorpay dashboard add a webhook for `payment.captured` pointing at `https://<your-site>/api/payments/razorpay/webhook/` with the same secret as `RAZORPAY_WEBHOOK_SECRET`. The webhook records a payment even if the student closes the browser.
+
+### Marksheets
+
+Set `PUBLIC_BASE_URL` so the printed address and QR code point at your site. The PDF is signed only if `MARKSHEET_SIGN_P12` (a PKCS#12 certificate) and its password are set; a self-signed certificate shows as untrusted in PDF readers.
 
 ### Turning on study analysis
 
@@ -86,7 +104,7 @@ It is off until configured.
 2. Set `AI_BASE_URL` and, if the service needs it, `AI_API_KEY` in `backend/.env`.
 3. For anything other than Ollama on the same machine, set `ai.allow_external` to true. **Students' uploaded documents are then sent to that service.**
 
-Uploads are stored outside the public media folder and deleted after the run unless `analysis.keep_files` is on. Names, roll numbers and departments are not put in prompts, though anything written on the pages themselves is sent with them. Sample files are in `backend/fixtures/analysis_samples/`.
+Teachers upload the files; students cannot. Uploads are stored outside the public media folder and deleted after the run unless `analysis.keep_files` or `copy_view.enabled` is on. Names, roll numbers and departments are not put in prompts, though anything written on the pages themselves is sent with them. Sample files are in `backend/fixtures/analysis_samples/`.
 
 ## 6. Single-Service Mode (Production & Demo)
 
@@ -140,7 +158,7 @@ Because AGK Results is configured to serve the React SPA directly from Django vi
 
 ```
 backend/apps/     academics, accounts, analysis, api, audit, core, exams,
-                  fees, ingestion, reports, schools, validation
+                  fees, ingestion, queries, reports, schools, validation
 frontend/src/     components, features, lib, styles/tokens.css, types
 ```
 

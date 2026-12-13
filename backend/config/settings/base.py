@@ -45,6 +45,7 @@ LOCAL_APPS = [
     "apps.reports",
     "apps.audit",
     "apps.analysis",
+    "apps.queries",
     "apps.documents",
 ]
 
@@ -216,12 +217,23 @@ REST_FRAMEWORK = {
         "login": "10/min",
         "uploads": "30/hour",
         "payments": "20/hour",
+        "queries": "20/hour",
+        "marksheet": "30/hour",
+        "verify": "30/min",
         # The document studio uploads many small files (sources, photos, logos).
         "document_uploads": "300/hour",
     },
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
     "EXCEPTION_HANDLER": "apps.api.exceptions.exception_handler",
 }
+
+
+# --- Demo mode ----------------------------------------------------------------
+# On: seed_demo gives every account the published demo password. Off (default):
+# random passwords, written once to DEMO_CREDENTIALS_PATH (git-ignored).
+
+DEMO_MODE = env.bool("DEMO_MODE", default=False)
+DEMO_CREDENTIALS_PATH = BASE_DIR / "demo_credentials.csv"
 
 
 # --- Feature flags ------------------------------------------------------------
@@ -255,6 +267,16 @@ PAYMENT_GATEWAY = env("PAYMENT_GATEWAY", default="simulated")
 # Only read when PAYMENT_GATEWAY=razorpay. Keep the secret in .env, never in git.
 RAZORPAY_KEY_ID = env("RAZORPAY_KEY_ID", default="")
 RAZORPAY_KEY_SECRET = env("RAZORPAY_KEY_SECRET", default="")
+# The secret set on the Razorpay webhook (URL: /api/payments/razorpay/webhook/).
+RAZORPAY_WEBHOOK_SECRET = env("RAZORPAY_WEBHOOK_SECRET", default="")
+
+
+# --- Provisional marksheets -----------------------------------------------------
+# Printed on the sheet and in its QR code. Empty: taken from the request.
+PUBLIC_BASE_URL = env("PUBLIC_BASE_URL", default="")
+# Optional PDF signing. Without both, the sheet is not signed and does not say so.
+MARKSHEET_SIGN_P12 = env("MARKSHEET_SIGN_P12", default="")
+MARKSHEET_SIGN_PASSWORD = env("MARKSHEET_SIGN_PASSWORD", default="")
 
 
 # --- Uploads --------------------------------------------------------------

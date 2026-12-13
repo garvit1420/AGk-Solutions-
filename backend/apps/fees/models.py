@@ -123,6 +123,46 @@ class Payment(TenantModel):
         return f"{self.amount} on {self.paid_on} ({self.get_mode_display()})"
 
 
+class GatewayOrder(TenantModel):
+    """An order this server created with the payment provider.
+
+    It is how the server, not the browser, knows which student an order belongs
+    to, so a payment can be confirmed by the webhook as well as by the browser.
+    """
+
+    class Status(models.TextChoices):
+        CREATED = "created", "Created"
+        PAID = "paid", "Paid"
+        FAILED = "failed", "Failed"
+
+    class Purpose(models.TextChoices):
+        FEES = "fees", "Fees"
+        REEVALUATION = "reevaluation", "Re-evaluation fee"
+
+    student = models.ForeignKey(
+        "schools.Student", on_delete=models.CASCADE, related_name="gateway_orders"
+    )
+    enrolment = models.ForeignKey(
+        "schools.Enrolment", on_delete=models.CASCADE, null=True, blank=True, related_name="gateway_orders"
+    )
+    purpose = models.CharField(max_length=20, choices=Purpose.choices, default=Purpose.FEES)
+    order_id = models.CharField(max_length=60, unique=True)
+    amount_paise = models.PositiveIntegerField()
+    demand_ids = models.JSONField(default=list, blank=True)
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.CREATED)
+    payment_id = models.CharField(max_length=60, unique=True, null=True, blank=True)
+    receipt = models.ForeignKey(
+        "fees.PaymentReceipt", on_delete=models.SET_NULL, null=True, blank=True, related_name="gateway_orders"
+    )
+    paid_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-created_at"]
+
+    def __str__(self):
+        return f"{self.order_id}: {self.amount_paise} paise ({self.status})"
+
+
 class ExamEligibility(TenantModel):
     """The computed decision on whether a student may sit a term's exams.
 

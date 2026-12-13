@@ -9,6 +9,7 @@ from pathlib import Path
 from django.core.management import call_command
 from django.test import TestCase, override_settings
 
+from apps.core.models import SchoolSetting
 from apps.academics.models import Term
 from apps.accounts.models import User
 from apps.exams.services import record_entry
@@ -22,13 +23,15 @@ from apps.validation.models import Discrepancy
 MEDIA = Path(tempfile.mkdtemp(prefix="agk-test-media-"))
 
 
-@override_settings(MEDIA_ROOT=MEDIA)
+@override_settings(MEDIA_ROOT=MEDIA, PRIVATE_MEDIA_ROOT=MEDIA / "private", DEMO_MODE=True)
 class EngineAgainstSeedTests(TestCase):
     @classmethod
     def setUpTestData(cls):
         call_command("seed_demo", per_section=15, seed=7, stdout=io.StringIO())
         cls.school = School.objects.get(code="sunrise")
-        cls.term = Term.objects.get(school=cls.school)
+        # The demo turns fees on; these tests are about the defaults.
+        SchoolSetting.objects.filter(school=cls.school, key="feature.fees").delete()
+        cls.term = Term.objects.get(school=cls.school, exam_scheme__academic_year__is_current=True)
         cls.principal = User.objects.get(username="sunrise.principal")
         manifest = MEDIA / "demo" / f"planted-sunrise-term{cls.term.pk}.json"
         cls.planted = {p["fingerprint"]: p for p in json.loads(manifest.read_text())}

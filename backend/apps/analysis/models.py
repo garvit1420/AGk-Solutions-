@@ -1,13 +1,38 @@
-"""AI study analysis: a student's question paper and answer sheet, read by a
+"""AI study analysis: a question paper and a student's answer sheet, read by a
 multimodal model, turned into a list of what to improve.
 
-Nothing here writes to marks or results. The estimate is advice to the student,
-never a mark.
+A teacher runs it for a class and releases it after review. Nothing here writes
+to marks or results. The estimate is advice to the student, never a mark.
 """
 
 from django.db import models
 
 from apps.core.models import TenantModel
+
+
+class AnalysisBatch(TenantModel):
+    """One upload by a teacher, covering many students of one paper."""
+
+    class Status(models.TextChoices):
+        RUNNING = "running", "Running"
+        DONE = "done", "Done"
+        CANCELLED = "cancelled", "Cancelled"
+
+    paper = models.ForeignKey("exams.Exam", on_delete=models.CASCADE, related_name="analysis_batches")
+    teacher = models.ForeignKey(
+        "schools.Teacher", on_delete=models.CASCADE, related_name="analysis_batches"
+    )
+    status = models.CharField(max_length=10, choices=Status.choices, default=Status.RUNNING)
+    total = models.PositiveSmallIntegerField(default=0)
+    done = models.PositiveSmallIntegerField(default=0)
+    failed = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+        verbose_name_plural = "analysis batches"
+
+    def __str__(self):
+        return f"Batch {self.pk}: {self.done}/{self.total}"
 
 
 class StudyAnalysis(TenantModel):
@@ -17,8 +42,9 @@ class StudyAnalysis(TenantModel):
         DONE = "done", "Done"
         FAILED = "failed", "Failed"
         CANCELLED = "cancelled", "Cancelled"
+        RELEASED = "released", "Released"
 
-    FINISHED = (Status.DONE, Status.FAILED, Status.CANCELLED)
+    FINISHED = (Status.DONE, Status.FAILED, Status.CANCELLED, Status.RELEASED)
 
     student = models.ForeignKey(
         "schools.Student", on_delete=models.CASCADE, related_name="study_analyses"
@@ -29,6 +55,19 @@ class StudyAnalysis(TenantModel):
     paper = models.ForeignKey(
         "exams.Exam", on_delete=models.SET_NULL, null=True, blank=True, related_name="study_analyses"
     )
+    # Null only on analyses students made before teachers took this over.
+    batch = models.ForeignKey(
+        AnalysisBatch, on_delete=models.CASCADE, null=True, blank=True, related_name="analyses"
+    )
+    created_by_teacher = models.ForeignKey(
+        "schools.Teacher", on_delete=models.SET_NULL, null=True, blank=True, related_name="analyses"
+    )
+    released_at = models.DateTimeField(null=True, blank=True)
+    released_by_teacher = models.ForeignKey(
+        "schools.Teacher", on_delete=models.SET_NULL, null=True, blank=True, related_name="released_analyses"
+    )
+    teacher_note = models.CharField(max_length=500, blank=True)
+    edited = models.BooleanField(default=False)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.QUEUED)
     step = models.CharField(max_length=40, blank=True)
     error = models.CharField(max_length=300, blank=True)
@@ -60,7 +99,13 @@ class StudyUpload(TenantModel):
         QUESTION_PAPER = "question_paper", "Question paper"
         ANSWER_SHEET = "answer_sheet", "Answer sheet"
 
-    analysis = models.ForeignKey(StudyAnalysis, on_delete=models.CASCADE, related_name="uploads")
+    # An answer sheet belongs to one analysis; a question paper to its batch.
+    analysis = models.ForeignKey(
+        StudyAnalysis, on_delete=models.CASCADE, null=True, blank=True, related_name="uploads"
+    )
+    batch = models.ForeignKey(
+        AnalysisBatch, on_delete=models.CASCADE, null=True, blank=True, related_name="uploads"
+    )
     kind = models.CharField(max_length=20, choices=Kind.choices)
     sequence = models.PositiveSmallIntegerField(default=1)
     # Relative to settings.PRIVATE_MEDIA_ROOT, which no URL serves.

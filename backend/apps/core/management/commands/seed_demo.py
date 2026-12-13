@@ -9,9 +9,14 @@ teachers per department, marks, and a known list of errors for every active
 discrepancy rule. The list is saved with the same fingerprints the engine uses,
 so the validation screen can show "planted N, found N".
 
-Every login uses the password printed at the end.
+Also an earlier published semester, fees, queries and an answer sheet for the
+student portal (see apps/core/demo_portal.py).
+
+With DEMO_MODE every login uses the password printed at the end; otherwise each
+has its own, written once to demo_credentials.csv.
 """
 
+import csv
 import json
 import random
 from datetime import date, timedelta
@@ -33,7 +38,9 @@ from apps.academics.models import (
     Term,
 )
 from apps.accounts.constants import Role
+from apps.accounts.passwords import random_password
 from apps.accounts.models import User
+from apps.core import demo_portal
 from apps.core.models import SchoolSetting
 from apps.exams.models import Exam, MarkEntry
 from apps.reports.services.compute import compute_results
@@ -83,8 +90,10 @@ DEPARTMENTS = {
         5: ["Heat Transfer", "Machine Design", "Fluid Machinery"],
     }),
 }
-GRADES = [("A1", 91, 100, True), ("A2", 81, 90, True), ("B1", 71, 80, True), ("B2", 61, 70, True),
-          ("C1", 51, 60, True), ("C2", 41, 50, True), ("D", 33, 40, True), ("E", 0, 32, False)]
+#: (grade, lowest, highest, passes, grade point)
+GRADES = [("A1", 91, 100, True, 10), ("A2", 81, 90, True, 9), ("B1", 71, 80, True, 8),
+          ("B2", 61, 70, True, 7), ("C1", 51, 60, True, 6), ("C2", 41, 50, True, 5),
+          ("D", 33, 40, True, 4), ("E", 0, 32, False, 0)]
 #: (name, code, maximum, day of the first paper)
 PAPERS = [("Midterm", "MID", 30, date(2026, 9, 14)), ("End Term", "END", 70, date(2026, 11, 23))]
 
@@ -142,7 +151,8 @@ class Command(BaseCommand):
             school=school, name="2026-27", start_date=date(2026, 7, 1), end_date=date(2027, 6, 30),
             is_current=True,
         )
-        self.password_hash = make_password(PASSWORD)
+        self.password_hash = make_password(PASSWORD) if settings.DEMO_MODE else None
+        self.credentials = []
         self.principal = self.user(f"{CODE}.principal", Role.PRINCIPAL, "Meera", "Vyas")
 
         levels = {
@@ -150,8 +160,9 @@ class Command(BaseCommand):
         }
         scale = GradeScale.objects.create(school=school, name="College 9-point", is_default=True)
         GradeBand.objects.bulk_create([
-            GradeBand(school=school, grade_scale=scale, grade=g, min_percent=lo, max_percent=hi, is_pass=ok)
-            for g, lo, hi, ok in GRADES
+            GradeBand(school=school, grade_scale=scale, grade=g, min_percent=lo, max_percent=hi, is_pass=ok,
+                      grade_point=point)
+            for g, lo, hi, ok, point in GRADES
         ])
         scheme = ExamScheme.objects.create(
             school=school, name="B.Tech 2026-27", academic_year=year, grade_scale=scale, passing_percent=33
@@ -171,6 +182,7 @@ class Command(BaseCommand):
 
         self.sections, self.enrolments, self.by_section, exams = [], [], {}, []
         self.teacher_logins, self.student_logins = [], []
+        departments, staff = {}, {}
         teacher_names = iter(TEACHER_NAMES)
         admission = 0
         for code, (dept_name, by_semester) in DEPARTMENTS.items():
@@ -183,6 +195,7 @@ class Command(BaseCommand):
                     school=school, user=user, department=department, employee_no=f"EMP-{code}{number:02d}"
                 )
                 teachers.append(user)
+                departments[code], staff[code] = department, teachers
                 self.teacher_logins.append(user.username)
 
             subjects = {}
@@ -190,7 +203,7 @@ class Command(BaseCommand):
                 for order, name in enumerate(by_semester[semester], start=1):
                     subjects[(semester, order)] = Subject.objects.create(
                         school=school, class_level=levels[semester], department=department,
-                        name=name, code=f"{code}{semester}0{order}", display_order=order,
+                        name=name, code=f"{code}{semester}0{order}", display_order=order, credits=4,
                     )
 
             serial = 0
@@ -212,6 +225,7 @@ class Command(BaseCommand):
                         student = Student.objects.create(
                             school=school, admission_number=f"COL-{admission:04d}", first_name=first,
                             last_name=last, user=user, department=department, semester=semester,
+                            enrollment_no=f"SR26{code}{serial:03d}",
                         )
                         members.append(Enrolment(
                             school=school, student=student, academic_year=year, section=section,
@@ -247,10 +261,16 @@ class Command(BaseCommand):
         self.write_marks()
         self.write_manifest()
         self.write_settings_and_results()
+        demo_portal.add(school, year, scale, departments, staff, self.enrolments, self.principal, rng)
 
     def user(self, username, role, first, last):
+        password_hash = self.password_hash
+        if password_hash is None:
+            password = random_password()
+            password_hash = make_password(password)
+            self.credentials.append((username, password))
         return User.objects.create(
-            username=username, password=self.password_hash, school=self.school, role=role,
+            username=username, password=password_hash, school=self.school, role=role,
             first_name=first, last_name=last,
         )
 
@@ -467,7 +487,15 @@ class Command(BaseCommand):
         self.stdout.write(f"Planted {len(self.planted)} errors: "
                           + ", ".join(f"{k} x{v}" for k, v in sorted(by_rule.items())))
         self.stdout.write(f"Manifest: {self.manifest_path}\n")
-        self.stdout.write("Logins (password for all: " + PASSWORD + ")")
+        if settings.DEMO_MODE:
+            self.stdout.write("Logins (DEMO_MODE, password for all: " + PASSWORD + ")")
+        else:
+            path = settings.DEMO_CREDENTIALS_PATH
+            with open(path, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["username", "password"])
+                writer.writerows(self.credentials)
+            self.stdout.write(f"Random passwords written once to {path}")
         self.stdout.write(f"  Teachers ({len(self.teacher_logins)}): " + ", ".join(self.teacher_logins))
         self.stdout.write(
             f"  Students ({len(self.student_logins)}): student.cse001 ... student.cse{len(self.student_logins) // 3:03d}, "

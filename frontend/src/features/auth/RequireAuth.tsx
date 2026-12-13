@@ -34,7 +34,7 @@ export function RequireAuth() {
     )
   }
 
-  if (data.user.must_change_password && location.pathname !== '/change-password') {
+  if (data.user.role !== 'student' && data.user.must_change_password && location.pathname !== '/change-password') {
     return <Navigate to="/change-password" replace />
   }
 

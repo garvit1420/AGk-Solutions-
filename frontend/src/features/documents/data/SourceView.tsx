@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, ChevronLeft, ChevronRight, Download, Fingerprint, Loader2, RefreshCw, Search, Star, Trash2, Upload } from 'lucide-react'
 
 import { Select } from '@/components/common'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { cn } from '@/lib/utils'
 
 import { assetUrl, deleteSource, patchProject, replaceSource, updateSource, useSourceRecords } from '../api'

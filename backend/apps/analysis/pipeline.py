@@ -16,7 +16,6 @@ from pathlib import Path
 from time import monotonic
 
 from django.db import transaction
-from django.db.models import F
 from django.utils import timezone
 from jinja2 import Environment, FileSystemLoader, StrictUndefined
 from pydantic import ValidationError
@@ -26,7 +25,7 @@ from apps.core.settings_registry import load_settings
 
 from . import files, render
 from .llm import provider as providers
-from .models import StudentWeakness, StudyAnalysis, StudyAnalysisStep
+from .models import AnalysisBatch, StudentWeakness, StudyAnalysis, StudyAnalysisStep
 from .schemas import AggregateOut, AnswersOut, EvaluationOut, QuestionsOut
 
 logger = logging.getLogger(__name__)
@@ -46,11 +45,11 @@ class Cancelled(Exception):
 
 
 class Gone(Exception):
-    """The student deleted the analysis while it was running."""
+    """The analysis was deleted while it was running."""
 
 
 class Failed(Exception):
-    """A message that is safe to show to the student."""
+    """A message that is safe to show to the user."""
 
 
 class Run:
@@ -129,7 +128,7 @@ class Run:
         raise Failed(f"The model's reply was not usable after {ATTEMPTS} tries: {error}"[:300])
 
 
-def _norm(text):
+def norm(text):
     return re.sub(r"\s+", " ", text).strip().lower()
 
 
@@ -139,7 +138,8 @@ def _question_key(number):
 
 def _load_pages(run, detail):
     pages = {"question_paper": ([], []), "answer_sheet": ([], [])}
-    for upload in run.analysis.uploads.order_by("kind", "sequence"):
+    shared = run.analysis.batch.uploads.all() if run.analysis.batch_id else []
+    for upload in [*shared, *run.analysis.uploads.order_by("kind", "sequence")]:
         images, text = render.to_images(files.read(upload), upload.mime)
         pages[upload.kind][0].extend(images)
         if text:
@@ -216,10 +216,10 @@ def _execute(run):
             past=[{"topic": w.topic, "times_seen": w.times_seen} for w in past],
         )
         # "Seen before" is a fact from our table, so the model's flag is ignored.
-        seen = {_norm(w.topic) for w in past}
+        seen = {norm(w.topic) for w in past}
         areas = sorted(aggregate.improvement_areas, key=lambda a: a.priority)
         for area in areas:
-            area.repeated = _norm(area.topic) in seen
+            area.repeated = norm(area.topic) in seen
         limitations = [x for x in aggregate.limitations if x != ESTIMATE_NOTICE]
         result = {
             "summary": aggregate.summary,
@@ -230,34 +230,38 @@ def _execute(run):
             "limitations": [ESTIMATE_NOTICE, *limitations],
         }
         detail["improvement_areas"] = len(areas)
-    return result, areas
+    return result
 
 
 @transaction.atomic
-def _save(run, result, areas):
+def _save(run, result):
     run.check()
     run.update(
         status=StudyAnalysis.Status.DONE, step="", result_json=result, finished_at=timezone.now()
     )
-    analysis = run.analysis
-    now = timezone.now()
-    known = {
-        _norm(w.topic): w
-        for w in StudentWeakness.objects.filter(
-            student_id=analysis.student_id, subject_id=analysis.subject_id
-        )
-    }
-    for topic in {_norm(a.topic): a.topic.strip()[:120] for a in areas}.items():
-        key, name = topic
-        if key in known:
-            StudentWeakness.objects.filter(pk=known[key].pk).update(
-                times_seen=F("times_seen") + 1, last_seen_at=now, updated_at=now
-            )
-        else:
-            StudentWeakness.objects.create(
-                school_id=analysis.school_id, student_id=analysis.student_id,
-                subject_id=analysis.subject_id, topic=name, last_seen_at=now,
-            )
+
+
+def refresh_batch(batch_id):
+    """Recounts a batch and, once nothing is pending, drops its question paper."""
+    if batch_id is None:
+        return
+    batch = AnalysisBatch.objects.select_related("school").filter(pk=batch_id).first()
+    if batch is None:
+        return
+    statuses = list(batch.analyses.values_list("status", flat=True))
+    batch.done = sum(s in (StudyAnalysis.Status.DONE, StudyAnalysis.Status.RELEASED) for s in statuses)
+    batch.failed = statuses.count(StudyAnalysis.Status.FAILED)
+    pending = StudyAnalysis.Status.QUEUED in statuses or StudyAnalysis.Status.RUNNING in statuses
+    if not pending and batch.status == AnalysisBatch.Status.RUNNING:
+        batch.status = AnalysisBatch.Status.DONE
+    batch.save(update_fields=["done", "failed", "status", "updated_at"])
+    if not pending and not keep_files(load_settings(batch.school)):
+        files.delete_files(batch.uploads.all())
+
+
+def keep_files(config):
+    """Copy view needs the scanned sheets, so enabling it keeps them."""
+    return config["analysis.keep_files"] or config["copy_view.enabled"]
 
 
 def audit(analysis, status, actor=None):
@@ -281,7 +285,7 @@ def audit(analysis, status, actor=None):
 
 def run_analysis(analysis_id):
     analysis = (
-        StudyAnalysis.objects.select_related("school", "subject", "student__user")
+        StudyAnalysis.objects.select_related("school", "subject", "created_by_teacher__user")
         .filter(pk=analysis_id, status=StudyAnalysis.Status.QUEUED)
         .first()
     )
@@ -293,7 +297,7 @@ def run_analysis(analysis_id):
     try:
         run.update(status=StudyAnalysis.Status.RUNNING, started_at=timezone.now())
         run.provider = providers.get_provider(config)
-        _save(run, *_execute(run))
+        _save(run, _execute(run))
     except Gone:
         return
     except Cancelled:
@@ -304,11 +308,13 @@ def run_analysis(analysis_id):
         logger.exception("Study analysis %s crashed", analysis_id)
         status, error = StudyAnalysis.Status.FAILED, "Something went wrong while reading the files."
     finally:
-        if not config["analysis.keep_files"]:
+        if not keep_files(config):
             files.delete_files(analysis.uploads.all())
 
     if status != StudyAnalysis.Status.DONE:
         StudyAnalysis.objects.filter(pk=analysis_id).update(
             status=status, error=error, finished_at=timezone.now(), updated_at=timezone.now()
         )
-    audit(analysis, status, analysis.student.user)
+    refresh_batch(analysis.batch_id)
+    teacher = analysis.created_by_teacher
+    audit(analysis, status, teacher.user if teacher else None)

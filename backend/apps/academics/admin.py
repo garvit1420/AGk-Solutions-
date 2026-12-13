@@ -14,7 +14,7 @@ from .models import (
 class ComponentInline(admin.TabularInline):
     model = AssessmentComponent
     extra = 1
-    fields = ["name", "code", "max_marks", "sequence", "is_practical", "counts_toward_total"]
+    fields = ["name", "code", "part", "max_marks", "sequence", "is_practical", "counts_toward_total"]
 
 
 class TermInline(admin.TabularInline):
@@ -26,12 +26,12 @@ class TermInline(admin.TabularInline):
 class GradeBandInline(admin.TabularInline):
     model = GradeBand
     extra = 1
-    fields = ["grade", "min_percent", "max_percent", "description", "is_pass"]
+    fields = ["grade", "min_percent", "max_percent", "grade_point", "description", "is_pass"]
 
 
 @admin.register(Subject)
 class SubjectAdmin(admin.ModelAdmin):
-    list_display = ["name", "code", "department", "class_level", "kind", "is_optional", "is_active"]
+    list_display = ["name", "code", "department", "class_level", "course_type", "credits", "kind", "is_optional", "is_active"]
     list_filter = ["school", "department", "class_level", "kind", "is_active"]
     search_fields = ["name", "code"]
 

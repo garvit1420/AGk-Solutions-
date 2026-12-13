@@ -48,6 +48,16 @@ class Subject(TenantModel):
         default=False,
         help_text="Optional subjects are not expected for every student.",
     )
+
+    class CourseType(models.TextChoices):
+        THEORY = "theory", "Theory"
+        PRACTICAL = "practical", "Practical"
+        PROJECT = "project", "Project"
+
+    credits = models.DecimalField(
+        max_digits=3, decimal_places=1, default=Decimal("3"), validators=[MinValueValidator(0)]
+    )
+    course_type = models.CharField(max_length=10, choices=CourseType.choices, default=CourseType.THEORY)
     display_order = models.PositiveSmallIntegerField(
         default=0, help_text="Row order on the report card."
     )
@@ -171,6 +181,18 @@ class AssessmentComponent(TenantModel):
     )
     sequence = models.PositiveSmallIntegerField(default=1)
     is_practical = models.BooleanField(default=False)
+
+    class Part(models.TextChoices):
+        INTERNAL = "internal", "Internal"
+        EXTERNAL = "external", "External"
+        PRACTICAL = "practical", "Practical"
+
+    part = models.CharField(
+        max_length=10,
+        choices=Part.choices,
+        blank=True,
+        help_text="Tabulation column. Left blank, it is worked out from the name.",
+    )
     counts_toward_total = models.BooleanField(
         default=True,
         help_text="Unset for components recorded for information only.",
@@ -186,6 +208,20 @@ class AssessmentComponent(TenantModel):
 
     def __str__(self):
         return f"{self.term.name} - {self.name} (max {self.max_marks})"
+
+    def save(self, *args, **kwargs):
+        if not self.part:
+            self.part = self.guess_part(self.name, self.code, self.is_practical)
+        super().save(*args, **kwargs)
+
+    @staticmethod
+    def guess_part(name, code, is_practical):
+        text = f"{name} {code}".lower()
+        if is_practical or "practical" in text:
+            return "practical"
+        if any(word in text for word in ("mid", "internal", "periodic", "unit", "assignment")):
+            return "internal"
+        return "external"
 
 
 class GradeScale(TenantModel):
@@ -242,6 +278,9 @@ class GradeBand(TenantModel):
     )
     description = models.CharField(max_length=60, blank=True)
     is_pass = models.BooleanField(default=True)
+    grade_point = models.DecimalField(
+        max_digits=3, decimal_places=1, null=True, blank=True, validators=[MinValueValidator(0)]
+    )
 
     class Meta:
         ordering = ["grade_scale", "-min_percent"]

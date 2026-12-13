@@ -30,6 +30,7 @@ export interface SessionUser {
   school: SchoolSummary | null
   /** Parts of the old school product that are switched off for the college. */
   features: { fees: boolean; attendance: boolean }
+  is_exam_cell: boolean
 }
 
 export type Session = { authenticated: false } | { authenticated: true; user: SessionUser }

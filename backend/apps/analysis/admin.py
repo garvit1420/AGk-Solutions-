@@ -12,7 +12,7 @@ class StepInline(admin.TabularInline):
 
 @admin.register(StudyAnalysis)
 class StudyAnalysisAdmin(admin.ModelAdmin):
-    # Only metadata: the uploads and the model's reading of them stay private to the student.
+    # Only metadata: the uploads and the model's reading of them stay out of the admin.
     list_display = ["id", "student", "subject", "status", "step", "provider", "model", "created_at"]
     list_filter = ["school", "status", "provider"]
     exclude = ["result_json"]

@@ -21,7 +21,8 @@ import {
   Sparkles,
 } from 'lucide-react'
 
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { cn } from '@/lib/utils'
 
 import { approveDocument, approveRun, keys, useRun, useRunDocuments, useRuns } from '../api'

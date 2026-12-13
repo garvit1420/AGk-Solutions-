@@ -66,8 +66,8 @@ class DepartmentAdmin(admin.ModelAdmin):
 
 @admin.register(Teacher)
 class TeacherAdmin(admin.ModelAdmin):
-    list_display = ["employee_no", "user", "department", "school"]
-    list_filter = ["school", "department"]
+    list_display = ["employee_no", "user", "department", "is_exam_cell", "school"]
+    list_filter = ["school", "department", "is_exam_cell"]
     search_fields = ["employee_no", "user__username", "user__first_name", "user__last_name"]
     raw_id_fields = ["user"]
 

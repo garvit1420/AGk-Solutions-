@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import type { LucideIcon } from 'lucide-react'
 import { KeyRound, LogOut, Menu, X } from 'lucide-react'
 import { Link, NavLink, Outlet, useNavigate } from 'react-router'
@@ -28,7 +28,15 @@ function initials(name: string) {
 }
 
 /** Page frame for the student, teacher and parent areas: a sidebar of sections. */
-export function PortalShell({ items, wide = false }: { items: PortalItem[]; wide?: boolean }) {
+export function PortalShell({
+  items,
+  wide = false,
+  banner,
+}: {
+  items: PortalItem[]
+  wide?: boolean
+  banner?: ReactNode
+}) {
   const user = useCurrentUser()
   const logout = useLogout()
   const navigate = useNavigate()
@@ -76,6 +84,8 @@ export function PortalShell({ items, wide = false }: { items: PortalItem[]; wide
               </NavLink>
             </li>
           ))}
+          {/* Students share this login with parents, so only the office can reset it. */}
+          {user.role !== 'student' && (
           <li>
             <Link
               to="/change-password"
@@ -85,6 +95,7 @@ export function PortalShell({ items, wide = false }: { items: PortalItem[]; wide
               <span className="flex-1 truncate">Change password</span>
             </Link>
           </li>
+          )}
         </ul>
       </nav>
 
@@ -140,6 +151,7 @@ export function PortalShell({ items, wide = false }: { items: PortalItem[]; wide
           </div>
         </header>
         <main className={cn('mx-auto px-4 py-6 sm:px-6 lg:py-8', wide ? 'max-w-6xl' : 'max-w-4xl')}>
+          {banner}
           <Outlet />
         </main>
       </div>

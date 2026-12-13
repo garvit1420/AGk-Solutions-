@@ -126,8 +126,12 @@ def record_payment(school, enrolment, amount, *, mode, reference="", user=None, 
 
 
 @transaction.atomic
-def apply_payment(school, enrolment, amount, *, mode, reference="", user=None, is_demo=False):
+def apply_payment(
+    school, enrolment, amount, *, mode, reference="", user=None, is_demo=False, demand_ids=()
+):
     """Like :func:`record_payment`, but also returns the receipt it issued.
+
+    Demands in ``demand_ids`` are settled first, then the oldest.
 
     Returns ``(receipt, unapplied)``. The receipt is ``None`` when nothing was
     owed, so no receipt (and no entry in the principal's feed) is created for it.
@@ -148,7 +152,8 @@ def apply_payment(school, enrolment, amount, *, mode, reference="", user=None, i
         balance_after=owed_before - applied_total,
         is_demo=is_demo,
     )
-    demands = FeeDemand.objects.filter(school=school, enrolment=enrolment).order_by("due_date", "id")
+    demands = list(FeeDemand.objects.filter(school=school, enrolment=enrolment).order_by("due_date", "id"))
+    demands.sort(key=lambda demand: demand.pk not in demand_ids)  # stable: chosen ones first
     for demand in demands:
         if remaining <= ZERO:
             break

@@ -48,6 +48,11 @@ class TermResult(TenantModel):
     attendance_percent = models.DecimalField(
         max_digits=5, decimal_places=2, null=True, blank=True
     )
+    # A term is a semester in the college model; these describe that semester.
+    sgpa = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+    cgpa = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+    credits_total = models.DecimalField(max_digits=5, decimal_places=1, default=Decimal("0"))
+    credits_earned = models.DecimalField(max_digits=5, decimal_places=1, default=Decimal("0"))
     class_teacher_remark = models.TextField(blank=True)
 
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
@@ -117,6 +122,20 @@ class SubjectResult(TenantModel):
     grade = models.CharField(max_length=5, blank=True)
     is_pass = models.BooleanField(default=True)
     was_absent = models.BooleanField(default=False)
+
+    class Result(models.TextChoices):
+        PASS = "pass", "Pass"
+        BACKLOG = "backlog", "Backlog"
+        INCOMPLETE = "incomplete", "Incomplete"
+
+    # Null when the subject has no such paper, or the mark is still missing.
+    internal = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    external = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    practical = models.DecimalField(max_digits=7, decimal_places=2, null=True, blank=True)
+    status = models.CharField(max_length=10, choices=Result.choices, default=Result.PASS)
+    grade_point = models.DecimalField(max_digits=3, decimal_places=1, null=True, blank=True)
+    credits = models.DecimalField(max_digits=3, decimal_places=1, default=Decimal("0"))
+    attempt = models.PositiveSmallIntegerField(default=1)
 
     class Meta:
         ordering = ["subject__display_order", "subject__name"]
@@ -221,3 +240,27 @@ class AnnualSubjectResult(TenantModel):
 
     def __str__(self):
         return f"{self.subject.name}: {self.percent}%"
+
+
+class MarksheetIssue(TenantModel):
+    """One provisional marksheet handed out, so a printed copy can be checked.
+
+    The figures kept here are those printed, so a later correction does not
+    change what an old copy verifies as.
+    """
+
+    student = models.ForeignKey(
+        "schools.Student", on_delete=models.CASCADE, related_name="marksheets"
+    )
+    semester = models.PositiveSmallIntegerField()
+    code = models.CharField(max_length=24, unique=True)
+    payload_hash = models.CharField(max_length=64)
+    sgpa = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
+    roll_suffix = models.CharField(max_length=3, blank=True)
+    revoked = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["-created_at", "-id"]
+
+    def __str__(self):
+        return f"{self.code} (semester {self.semester})"

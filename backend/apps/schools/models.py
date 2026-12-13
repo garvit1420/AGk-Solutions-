@@ -1,10 +1,17 @@
 """The tenant root (School) and the structures hanging off it."""
 
+from django.conf import settings
+from django.core.files.storage import FileSystemStorage
 from django.core.validators import MaxValueValidator, MinValueValidator, RegexValidator
 from django.db import models
 from django.utils import timezone
 
 from apps.core.models import TenantModel, TimeStampedModel
+
+def private_storage():
+    """Files here sit outside MEDIA_ROOT, which the web server may publish."""
+    return FileSystemStorage(location=settings.PRIVATE_MEDIA_ROOT)
+
 
 phone_validator = RegexValidator(
     regex=r"^[6-9]\d{9}$",
@@ -190,6 +197,10 @@ class Teacher(TenantModel):
     user = models.OneToOneField("accounts.User", on_delete=models.CASCADE, related_name="teacher")
     department = models.ForeignKey(Department, on_delete=models.PROTECT, related_name="teachers")
     employee_no = models.CharField(max_length=30, unique=True)
+    is_exam_cell = models.BooleanField(
+        default=False,
+        help_text="Handles every student query, photo uploads and profile corrections.",
+    )
 
     class Meta:
         ordering = ["employee_no"]
@@ -237,6 +248,9 @@ class Student(TenantModel):
     semester = models.PositiveSmallIntegerField(
         null=True, blank=True, validators=[MinValueValidator(1), MaxValueValidator(12)]
     )
+    enrollment_no = models.CharField(max_length=30, blank=True)
+    # Private: served only through authenticated endpoints, never by its URL.
+    photo = models.ImageField(upload_to="photos/", storage=private_storage, blank=True)
 
     class Meta:
         ordering = ["first_name", "last_name", "id"]
@@ -244,7 +258,12 @@ class Student(TenantModel):
             models.UniqueConstraint(
                 fields=["school", "admission_number"],
                 name="unique_admission_number_per_school",
-            )
+            ),
+            models.UniqueConstraint(
+                fields=["school", "enrollment_no"],
+                condition=~models.Q(enrollment_no=""),
+                name="unique_enrollment_no_per_school",
+            ),
         ]
         indexes = [
             models.Index(fields=["school", "is_active"]),

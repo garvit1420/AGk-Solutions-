@@ -43,6 +43,18 @@ class UserManager(DjangoUserManager):
         return self.filter(school=school, role__in=STAFF_ROLES, is_active=True)
 
 
+class LoginThrottle(models.Model):
+    """Failed sign-ins for one username. See :mod:`apps.accounts.lockout`."""
+
+    username = models.CharField(max_length=150, unique=True)
+    failures = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.username
+
+
 class User(AbstractUser):
     # Null only for platform superusers, who sit above every tenant.
     school = models.ForeignKey(

@@ -1,8 +1,8 @@
 """Permissions for the two active roles of the college model.
 
 ``teacher`` writes marks, but only for papers whose subject and section they are
-assigned to. ``student`` reads their own marks, results and statistics, and may
-create and delete their own study analyses; nothing else.
+assigned to. ``student`` reads their own record; the only things they may write
+are fee payments and queries.
 """
 
 from rest_framework.permissions import BasePermission
@@ -48,8 +48,8 @@ class IsTeacher(BasePermission):
 class IsStudent(BasePermission):
     """role == student and a linked Student row exists. Sets ``request.student``.
 
-    Students may only read, except the study-analysis endpoints, which declare
-    ``student_may_write = True`` on the view.
+    Students may only read, except where a view declares
+    ``student_may_write = True`` (paying fees, raising queries).
     """
 
     message = "Only students can do this."
