@@ -93,5 +93,7 @@ urlpatterns = [
     path("results/annual/compute/", reports_api.AnnualComputeView.as_view(), name="annual-compute"),
     path("results/annual/publish/", reports_api.AnnualPublishView.as_view(), name="annual-publish"),
     path("results/annual/<int:pk>/report-card/", reports_api.AnnualReportCardView.as_view(), name="annual-report-card"),
+    # Document studio: configurable ID cards, admit cards and results
+    path("documents/", include("apps.documents.urls")),
     path("", include(router.urls)),
 ]

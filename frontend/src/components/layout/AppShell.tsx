@@ -12,6 +12,7 @@ import {
   School,
   Menu,
   Settings,
+  Sparkles,
   ShieldAlert,
   Users,
   X,
@@ -68,6 +69,10 @@ const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
       },
       { to: '/results', label: 'Results', icon: Award, step: 4, roles: ['principal', 'admin', 'class_teacher'] },
     ],
+  },
+  {
+    title: 'Create',
+    items: [{ to: '/documents', label: 'Document studio', icon: Sparkles, roles: ['principal', 'admin', 'class_teacher'] }],
   },
   {
     title: 'Records',

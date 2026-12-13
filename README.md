@@ -104,6 +104,19 @@ The system ensures that **results cannot be published until all blocking discrep
 - **My classes** (`/my-classes`): teachers choose the section and subject they teach. A section-subject pair has exactly one teacher, enforced by a database constraint, so a second teacher is told who already has it. A teacher can undo a mistaken choice until marks exist for it; after that only the principal or an admin can release it. Choosing a class is what authorises mark entry for it.
 - **Class report cards** (class teacher, `/my-class`): every subject's marks for the teacher's own section side by side, with who teaches each subject and how many students' marks are in. The class teacher builds draft report cards for their section only (published ones never change), writes a remark per child (kept when the cards are rebuilt, locked once published), and opens each card. Publishing stays with the principal.
 
+
+### Document Studio: ID cards, admit cards and results from any data
+
+The Dashboard opens with **"What to build today?"** (principal, admin and class teachers; also under *Document studio* in the sidebar, `/documents`). Each document project is a named workspace that keeps its design, uploaded information, links, field connections and generated drafts, so a batch can be reopened, duplicated for another class, or regenerated after a file changes.
+
+- **Design** (`/studio/:id`): a canvas at real print size (millimetres) with text, image, photo, shape, fixed and repeating table elements. Start from a ready template, a blank page, or **import a Word (.docx) or PDF file**: Word paragraphs, tables and images become editable elements and `«merge fields»` / `{{fields}}` become variables; a PDF keeps its exact look as the page background and its text is detected so a click turns any of it into a field. Every element is *static* (the same on each document), *variable* (from your information), or *computed* (total, percentage, grade, pass/fail, rank and more, using the school's grade scale). A card can have a **back side** (address, date of birth, contact details, instructions), and a background image can be faded with *Image opacity*.
+- **Data & links**: upload Excel/CSV files, **tables in PDF files**, photographs (images or a .zip) or use the school's own records (students, published results, subject marks, timetable, eligibility). Each source keeps its name, columns, row numbers and a preview, and can be downloaded as Excel to check or correct it. Pre-numbered rows with nothing but a serial number are not counted (the source says which, and can keep them). You then say how the files relate, e.g. *Students · Roll No is the same as Maths marks · Student ID*, choosing one or several matching records per document. Records are joined **only** through these links, never by row order or similar-looking names; matching column pairs are offered as suggestions you confirm.
+- **Generate & drafts**: one document per record of the primary source. A document is *blocked* when its identifier is blank or repeated or several records match it, *incomplete* when a required field has no value (left blank, never guessed), and *needs review* for lesser problems. Each value shows where it came from (source, row, column). Drafts are browsed, approved, printed one per page or tiled on A4 (two-sided cards: duplex sheets with mirrored backs, or front beside back to fold), or exported to Excel. Approving result drafts does not publish them; publication stays on the Results page.
+- **Discrepancy review boundary**: the engine for checking generated documents is a separate component. `backend/apps/documents/engine/review.py` defines the contract (`DiscrepancyReviewer`, `ReviewContext` with sources, links, linked records and provenance), and reviewers are registered with `DOCUMENT_DISCREPANCY_REVIEWERS`. Until one is registered, the drafts say plainly that they have been checked by generation safeguards only, not reviewed for discrepancies.
+- **PDF tables**: ruled tables are read exactly; tables without borders are judged from text alignment and marked for checking. Scanned pages need the Tesseract program on the server (`sudo apt install tesseract-ocr`), and OCR results must be verified.
+- **Not yet built**: extracting tables from Word files as *data sources* (the upload is accepted and marked "not supported yet"; export the table to Excel instead), and links that continue on from a many-per-document source. Word import in "exact appearance" mode needs LibreOffice (`soffice`) on the server; the editable mode does not.
+
+The pipeline itself (`backend/apps/documents/engine/`) is plain Python with no Django or UI dependency: plan the joins → resolve each object's records → evaluate computed fields → render template values → review.
 ---
 
 ## 3. Technology Stack
@@ -263,6 +276,7 @@ Because AGK Results is configured to serve the React SPA directly from Django vi
 │   │   ├── api/          # Unified DRF router and viewset endpoints
 │   │   ├── audit/        # Audit trails (who modified marks/overrides & why)
 │   │   ├── core/         # SPA root view, demo seed management commands
+│   │   ├── documents/    # Document studio: projects, sources, generation engine, template import
 │   │   ├── exams/        # Marks, attendance, Excel template parser & generator
 │   │   ├── fees/         # Fee structures, payment records, eligibility engine
 │   │   ├── ingestion/    # Spreadsheet parsing and validation utilities
@@ -277,6 +291,7 @@ Because AGK Results is configured to serve the React SPA directly from Django vi
 │   │   ├── features/
 │   │   │   ├── auth/         # Login screen and authentication guards
 │   │   │   ├── dashboard/    # KPI cards, pipeline tracker, and analytics charts
+│   │   │   ├── documents/    # Document studio: home, builder, data & links, drafts, print
 │   │   │   ├── exams/        # Marksheet uploads, grid editor, teacher progress
 │   │   │   ├── fees/         # Fee registers and principal override dialogues
 │   │   │   ├── print/        # Report cards, PTM sheets, admit card layouts
