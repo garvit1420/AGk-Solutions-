@@ -73,9 +73,11 @@ export function LoginPage() {
             ))}
           </ul>
         </div>
-        <p className="relative mt-12 text-xs text-sidebar-foreground/50">
-          Minor project · Department of CSE, MBM University, Jodhpur
-        </p>
+        {import.meta.env.VITE_LOGIN_FOOTER && (
+          <p className="relative mt-12 text-xs text-sidebar-foreground/50">
+            {import.meta.env.VITE_LOGIN_FOOTER}
+          </p>
+        )}
       </aside>
 
       <main className="flex items-center justify-center px-4 py-12 sm:px-8">

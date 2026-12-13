@@ -1,8 +1,8 @@
 # Demo logins
 
-**Demo data only**, made by `python manage.py seed_demo --reset`. The password is public, so never use it for a real college, and never put real usernames or passwords in this repository.
+**Demo data only**, made by `python manage.py seed_demo --reset` from the sample workbooks in `backend/fixtures/demo_data/`. With your own `--data-dir`, the logins are the ones in your workbooks. The password is public, so never use it for a real college, and never put real usernames or passwords in this repository.
 
-Password for every login below, when seeded with `DEMO_MODE=True`: `Sunrise@2026`. Without it, each login has its own password in `backend/demo_credentials.csv`.
+Password for every login below, when seeded with `DEMO_MODE=True`: `Sunrise@2026` (or your `DEMO_PASSWORD`). Without it, each login has its own password in `backend/demo_credentials.csv`.
 
 ## Principal
 

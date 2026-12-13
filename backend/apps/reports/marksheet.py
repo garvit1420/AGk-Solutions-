@@ -26,7 +26,7 @@ from rest_framework.views import APIView
 from apps.accounts.passwords import ALPHABET
 from apps.accounts.permissions import IsStudent
 from apps.audit.models import AuditLog
-from apps.core.settings_registry import get_setting
+from apps.core.settings_registry import college_name, get_setting, term_label
 from apps.core.tenancy import school_of
 from apps.schools.profile_api import profile_of
 
@@ -58,7 +58,7 @@ def build_sheet(request, semester):
 def payload_of(school, profile, sheet):
     """Everything printed that could matter if altered."""
     return {
-        "college": get_setting(school, "college.display_name"),
+        "college": college_name(school),
         "name": profile["name"],
         "roll_number": profile["roll_number"],
         "enrollment_no": profile["enrollment_no"],
@@ -111,11 +111,11 @@ def _cell(value):
     return f"{value:g}" if isinstance(value, float) else str(value)
 
 
-def render(payload, issue, verify_url, photo=None):
+def render(payload, issue, verify_url, photo=None, period="Semester"):
     width, height = A4
     out = io.BytesIO()
     page = canvas.Canvas(out, pagesize=A4)
-    page.setTitle(f"Provisional marksheet, semester {payload['semester']}")
+    page.setTitle(f"Provisional marksheet, {period.lower()} {payload['semester']}")
 
     page.saveState()
     page.setFillColor(colors.Color(0.5, 0.5, 0.5, alpha=0.14))
@@ -128,7 +128,7 @@ def render(payload, issue, verify_url, photo=None):
     page.setFont("Helvetica-Bold", 16)
     page.drawCentredString(width / 2, height - 20 * mm, payload["college"])
     page.setFont("Helvetica", 11)
-    page.drawCentredString(width / 2, height - 27 * mm, f"Provisional marksheet - Semester {payload['semester']}")
+    page.drawCentredString(width / 2, height - 27 * mm, f"Provisional marksheet - {period} {payload['semester']}")
 
     y = height - 40 * mm
     for label, value in (
@@ -233,7 +233,7 @@ class MyMarksheetView(APIView):
         if student.photo and student.photo.storage.exists(student.photo.name):
             with student.photo.open("rb") as handle:
                 photo = io.BytesIO(handle.read())
-        response = HttpResponse(render(payload, issue, verify_url, photo), content_type="application/pdf")
+        response = HttpResponse(render(payload, issue, verify_url, photo, term_label(school_of(request))), content_type="application/pdf")
         response["Content-Disposition"] = f'attachment; filename="marksheet-semester-{semester}.pdf"'
         response["Cache-Control"] = "no-store"
         return response
@@ -263,10 +263,11 @@ class VerifyMarksheetView(APIView):
             return _page("<h1>Not found</h1><p>No marksheet has this code.</p>", status=404)
         return _page(
             format_html(
-                "<h1>{}</h1><p>{}</p><dl><dt>Semester</dt><dd>{}</dd><dt>Issued on</dt><dd>{}</dd>"
+                "<h1>{}</h1><p>{}</p><dl><dt>{}</dt><dd>{}</dd><dt>Issued on</dt><dd>{}</dd>"
                 "<dt>SGPA</dt><dd>{}</dd><dt>Roll number ends</dt><dd>{}</dd></dl>",
-                get_setting(issue.school, "college.display_name"),
+                college_name(issue.school),
                 "This marksheet has been revoked." if issue.revoked else "Valid marksheet.",
+                term_label(issue.school),
                 issue.semester,
                 f"{timezone.localtime(issue.created_at):%d %b %Y}",
                 issue.sgpa if issue.sgpa is not None else "-",

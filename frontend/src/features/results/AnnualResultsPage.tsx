@@ -34,18 +34,18 @@ function promotionBadge(r: AnnualRow) {
   return <ToneBadge tone={PROMOTION_TONE[r.promotion]}>{PROMOTION_SHORT[r.promotion]}</ToneBadge>
 }
 
-function describeRules({ terms, rules }: AnnualList) {
+function describeRules({ terms, rules }: AnnualList, period: string) {
   const weights = terms.map((t) => `${t.name} × ${Number(t.weight_percent)}%`).join(' + ')
   const pass = `Pass mark ${Number(rules.passing_percent)}% per subject.`
   const max = rules.compartment_max_subjects
   const senior =
     max > 0
-      ? `failing up to ${max} subject${max === 1 ? '' : 's'} means a compartment exam; more means detention.`
-      : 'failing any subject means detention.'
+      ? `failing up to ${max} subject${max === 1 ? '' : 's'} means a supplementary exam; more means the year is repeated.`
+      : 'failing any subject means the year is repeated.'
   const rte =
     rules.no_detention_up_to_class > 0
-      ? `Classes 1–${rules.no_detention_up_to_class} are always promoted (RTE Act); above that, ${senior}`
-      : `For every class, ${senior}`
+      ? `Up to ${period} ${rules.no_detention_up_to_class} everyone is promoted; above that, ${senior}`
+      : `In every ${period}, ${senior}`
   return `Each subject: ${weights}. ${pass} ${rte}`
 }
 
@@ -102,7 +102,7 @@ export function AnnualResultsPage() {
       <ResultsTabs />
       <PageHeader
         title="Annual result & promotion"
-        description={annual.data ? describeRules(annual.data) : 'Loading…'}
+        description={annual.data ? describeRules(annual.data, user.term_label.toLowerCase()) : 'Loading…'}
         actions={
           <>
             {canCompute && (
@@ -184,7 +184,7 @@ export function AnnualResultsPage() {
                 <TableHead>Grade</TableHead>
                 <TableHead>Promotion</TableHead>
                 <TableHead className="hidden lg:table-cell">Note</TableHead>
-                <TableHead className="pr-4 text-right">Report card</TableHead>
+                <TableHead className="pr-4 text-right">Grade card</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

@@ -5,12 +5,12 @@ from .models import AcademicYear, ClassLevel, Department, Enrolment, School, Sec
 
 @admin.register(School)
 class SchoolAdmin(admin.ModelAdmin):
-    list_display = ["name", "code", "board", "city", "fee_gate_enabled", "is_active"]
-    list_filter = ["board", "is_active", "fee_gate_enabled"]
+    list_display = ["name", "code", "city", "fee_gate_enabled", "is_active"]
+    list_filter = ["is_active", "fee_gate_enabled"]
     search_fields = ["name", "code", "city"]
     prepopulated_fields = {"code": ("name",)}
     fieldsets = [
-        (None, {"fields": ["name", "code", "board", "is_active"]}),
+        (None, {"fields": ["name", "code", "is_active"]}),
         ("Contact", {"fields": ["address", "city", "state", "contact_email", "contact_phone", "logo"]}),
         (
             "Policy",
@@ -21,9 +21,8 @@ class SchoolAdmin(admin.ModelAdmin):
                     "fee_gate_from_class",
                 ],
                 "description": (
-                    "Under the RTE Act, classes below the fee-gate cut-off have "
-                    "their report card withheld instead of being barred from "
-                    "the examination."
+                    "Semesters below the fee-gate cut-off have their grade card "
+                    "withheld instead of being barred from the examination."
                 ),
             },
         ),

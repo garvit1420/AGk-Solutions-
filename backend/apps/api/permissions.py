@@ -14,7 +14,7 @@ from apps.core.tenancy import school_of
 class HasSchool(BasePermission):
     """Requires an authenticated user with an active school."""
 
-    message = "Your account is not linked to a school."
+    message = "Your account is not linked to a college."
 
     def has_permission(self, request, view):
         return school_of(request) is not None

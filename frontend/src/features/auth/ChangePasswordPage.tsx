@@ -73,7 +73,7 @@ export function ChangePasswordPage() {
         </h1>
         <p className="mt-1.5 text-sm text-muted-foreground">
           {user.must_change_password
-            ? 'The school gave you a temporary password. Choose a new one to continue.'
+            ? 'The college gave you a temporary password. Choose a new one to continue.'
             : 'Use at least 10 characters, and not a common or all-numeric password.'}
         </p>
 

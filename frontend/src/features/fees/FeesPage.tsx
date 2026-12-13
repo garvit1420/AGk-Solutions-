@@ -70,7 +70,7 @@ export function FeesPage() {
     <div className="grid gap-4">
       <PageHeader
         title="Fees & exam eligibility"
-        description={`Who may sit ${term.name} exams. Senior students with dues are blocked; younger students still sit the exam but their report card is withheld (RTE Act).`}
+        description={`Who may sit ${term.name} exams. Depending on the college's fee rule, students with dues are blocked from the exam or have their grade card withheld.`}
         actions={
           <>
             <Button variant="outline" onClick={() => remind.mutate()} disabled={remind.isPending}>
@@ -92,7 +92,7 @@ export function FeesPage() {
           <Mini label="Fees collected" value={`${formatRupees(fees.data.totals.paid)} / ${formatRupees(fees.data.totals.due)}`} />
           <Mini label="Students with dues" value={fees.data.totals.students_with_dues} />
           <Mini label="Blocked" value={counts?.blocked ?? 0} tone="bad" />
-          <Mini label="Report card withheld" value={counts?.result_withheld ?? 0} tone="warn" />
+          <Mini label="Grade card withheld" value={counts?.result_withheld ?? 0} tone="warn" />
           <Mini label="Overridden by principal" value={counts?.overridden ?? 0} tone="info" />
         </div>
       )}
@@ -115,7 +115,7 @@ export function FeesPage() {
             <Select value={decision} onChange={(e) => setDecision(e.target.value)}>
               <option value="">Everyone</option>
               <option value="blocked">Blocked</option>
-              <option value="result_withheld">Report card withheld</option>
+              <option value="result_withheld">Grade card withheld</option>
               <option value="overridden">Overridden</option>
               <option value="eligible">Eligible</option>
             </Select>

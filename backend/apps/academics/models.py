@@ -27,11 +27,12 @@ class Subject(TenantModel):
     """A subject as taught to one class level."""
 
     class Kind(models.TextChoices):
-        SCHOLASTIC = "scholastic", "Scholastic"
-        CO_SCHOLASTIC = "co_scholastic", "Co-Scholastic"
+        SCHOLASTIC = "scholastic", "Academic"
+        CO_SCHOLASTIC = "co_scholastic", "Co-curricular"
 
     class_level = models.ForeignKey(
-        "schools.ClassLevel", on_delete=models.CASCADE, related_name="subjects"
+        "schools.ClassLevel",
+        verbose_name="semester", on_delete=models.CASCADE, related_name="subjects"
     )
     department = models.ForeignKey(
         "schools.Department",
@@ -59,7 +60,7 @@ class Subject(TenantModel):
     )
     course_type = models.CharField(max_length=10, choices=CourseType.choices, default=CourseType.THEORY)
     display_order = models.PositiveSmallIntegerField(
-        default=0, help_text="Row order on the report card."
+        default=0, help_text="Row order on the grade card."
     )
     is_active = models.BooleanField(default=True)
 
@@ -90,8 +91,9 @@ class ExamScheme(TenantModel):
     )
     class_levels = models.ManyToManyField(
         "schools.ClassLevel",
+        verbose_name="semesters",
         related_name="exam_schemes",
-        help_text="Class levels assessed under this scheme.",
+        help_text="Semesters assessed under this scheme.",
     )
     passing_percent = models.DecimalField(
         max_digits=5,
@@ -358,5 +360,5 @@ class TeacherAssignment(TenantModel):
         if self.subject_id and self.section_id:
             if self.subject.class_level_id != self.section.class_level_id:
                 raise ValidationError(
-                    {"subject": "This subject belongs to a different class level."}
+                    {"subject": "This subject belongs to a different semester."}
                 )

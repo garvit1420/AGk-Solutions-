@@ -38,13 +38,13 @@ export function ParentHomePage() {
         title={`Welcome, ${user.full_name || (isStudent ? 'Student' : 'Parent')}`}
         description={data ? `${data.school}${data.academic_year ? ` · Session ${data.academic_year}` : ''}` : 'Loading…'}
       />
-      <ErrorAlert error={overview.error} fallback={isStudent ? 'Could not load your fees and results.' : "Could not load your children's fees."} />
+      <ErrorAlert error={overview.error} fallback={isStudent ? 'Could not load your fees and results.' : "Could not load your students' fees."} />
 
       {data?.gateway.simulated && (
         <Alert>
           <FlaskConical aria-hidden />
           <AlertDescription>
-            <strong>Demo payments.</strong> This school is in demo mode: paying here records the payment
+            <strong>Demo payments.</strong> This college is in demo mode: paying here records the payment
             but no real money is charged.
           </AlertDescription>
         </Alert>
@@ -55,7 +55,7 @@ export function ParentHomePage() {
       {data && data.children.length === 0 && (
         <Card>
           <CardContent className="py-10 text-center text-sm text-muted-foreground">
-            {isStudent ? 'Your student record could not be found. Please contact the school office.' : 'No student is linked to this login yet. Please contact the school office.'}
+            {isStudent ? 'Your student record could not be found. Please contact the college office.' : 'No student is linked to this login yet. Please contact the college office.'}
           </CardContent>
         </Card>
       )}
@@ -145,7 +145,7 @@ function OverviewLinks({ child }: { child: ParentChild }) {
   const items = [
     {
       to: '/parent/report-cards',
-      title: 'Report cards',
+      title: 'Grade cards',
       text: ready > 0 ? `${ready} ready to view or download` : 'Not generated yet',
     },
     {
@@ -257,11 +257,11 @@ function ResultsSection({ results, terms }: { results: ParentResult[]; terms: st
               <div className="font-medium">{r?.title ?? title}</div>
               {r === null ? (
                 <div className="text-xs text-muted-foreground">
-                  Report card not generated yet. It will appear here once the school publishes it.
+                  Grade card not generated yet. It will appear here once the college publishes it.
                 </div>
               ) : r.held ? (
                 <div className="text-xs text-muted-foreground">
-                  On hold{r.note ? `: ${r.note}` : ''}. The school will release it once this is cleared.
+                  On hold{r.note ? `: ${r.note}` : ''}. The college will release it once this is cleared.
                 </div>
               ) : (
                 <div className="text-xs text-muted-foreground">

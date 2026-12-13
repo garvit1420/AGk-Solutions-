@@ -173,7 +173,7 @@ class ExamEligibility(TenantModel):
     class Decision(models.TextChoices):
         ELIGIBLE = "eligible", "Eligible"
         BLOCKED = "blocked", "Blocked - Fees Pending"
-        RESULT_WITHHELD = "result_withheld", "Eligible, Report Card Withheld"
+        RESULT_WITHHELD = "result_withheld", "Eligible, Grade Card Withheld"
 
     academic_year = models.ForeignKey(
         "schools.AcademicYear", on_delete=models.CASCADE, related_name="eligibility_decisions"

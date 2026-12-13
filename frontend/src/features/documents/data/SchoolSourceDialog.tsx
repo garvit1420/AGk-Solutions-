@@ -46,8 +46,8 @@ export function SchoolSourceDialog({
     <Modal
       open
       onClose={onClose}
-      title="Use school records"
-      description={`Information already in ${meta.school.name || 'the school system'}. It is copied into this project now; refresh it later to pick up changes.`}
+      title="Use college records"
+      description={`Information already in ${meta.school.name || 'the college system'}. It is copied into this project now; refresh it later to pick up changes.`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
@@ -90,9 +90,9 @@ export function SchoolSourceDialog({
             </label>
           )}
           <label className="grid gap-1 text-sm">
-            <span className="font-medium">Class</span>
+            <span className="font-medium">Semester</span>
             <Select value={section} onChange={(e) => setSection(e.target.value)}>
-              <option value="">All classes I can see</option>
+              <option value="">All sections I can see</option>
               {meta.sections.map((s) => (
                 <option key={s.id} value={s.id}>
                   {s.label}

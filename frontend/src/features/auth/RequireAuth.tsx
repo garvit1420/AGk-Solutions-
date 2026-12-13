@@ -28,8 +28,8 @@ export function RequireAuth() {
   if (!data.user.school) {
     return (
       <FullPageMessage
-        title="No school linked"
-        description="This account is not attached to a school. Platform administrators should use the Django admin."
+        title="No college linked"
+        description="This account is not attached to a college. Platform administrators should use the Django admin."
       />
     )
   }

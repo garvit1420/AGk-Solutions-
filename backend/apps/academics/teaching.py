@@ -131,12 +131,12 @@ def overview(school, user):
 def claim(school, user, section_id, subject_id):
     """Gives ``user`` the (section, subject) pair, or says who already has it."""
     if user.role not in TEACHER_ROLES:
-        raise Forbidden("Only teachers choose the classes they teach.")
+        raise Forbidden("Only teachers choose the sections they teach.")
     year = current_year(school)
     section = Section.objects.select_related("class_level").filter(school=school, pk=section_id).first()
     subject = Subject.objects.filter(school=school, pk=subject_id, is_active=True).first()
     if section is None or subject is None:
-        raise NotFound("That class or subject does not exist.")
+        raise NotFound("That section or subject does not exist.")
     if subject.class_level_id != section.class_level_id:
         raise TeachingError(f"{subject.name} is not taught in {section}.")
 
@@ -190,7 +190,7 @@ def release(school, user, assignment_id):
         .first()
     )
     if assignment is None:
-        raise NotFound("That class assignment does not exist.")
+        raise NotFound("That teaching assignment does not exist.")
     label = _label(assignment.section, assignment.subject)
     if user.role not in RELEASE_ANY_ROLES:
         if assignment.teacher_id != user.id:

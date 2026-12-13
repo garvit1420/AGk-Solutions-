@@ -53,7 +53,7 @@ class TermResult(TenantModel):
     cgpa = models.DecimalField(max_digits=4, decimal_places=2, null=True, blank=True)
     credits_total = models.DecimalField(max_digits=5, decimal_places=1, default=Decimal("0"))
     credits_earned = models.DecimalField(max_digits=5, decimal_places=1, default=Decimal("0"))
-    class_teacher_remark = models.TextField(blank=True)
+    class_teacher_remark = models.TextField(verbose_name="coordinator remark", blank=True)
 
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.DRAFT)
     withheld_reason = models.CharField(max_length=255, blank=True)

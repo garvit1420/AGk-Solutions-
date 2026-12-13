@@ -138,7 +138,7 @@ export function SourceView({
             className="w-full max-w-lg rounded-md border border-transparent bg-transparent px-1 text-xl font-semibold tracking-tight outline-none hover:border-border focus:border-primary focus:bg-background"
           />
           <p className="px-1 text-sm text-muted-foreground">
-            {source.kind === 'school' ? (source.options.describe ?? 'School records') : source.original_filename}
+            {source.kind === 'school' ? (source.options.describe ?? 'College records') : source.original_filename}
             {source.status === 'ready' && <> · {source.record_count} records · {columns.length} columns</>}
             {source.extracted_at && <> · read {new Date(source.extracted_at).toLocaleString()}</>}
           </p>

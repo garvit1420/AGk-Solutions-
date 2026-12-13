@@ -29,8 +29,7 @@ from apps.accounts.constants import Role
 from apps.accounts.models import User
 from apps.audit.models import AuditLog
 from apps.core.college import current_college
-from apps.core.models import SchoolSetting
-from apps.core.settings_registry import load_settings
+from apps.core.settings_registry import college_name, load_settings, term_label
 from apps.core.tenancy import school_of
 from apps.schools.models import Section
 
@@ -40,12 +39,6 @@ def _client_ip(request):
     # trusting it would let an attacker write a fake IP into the audit log.
     # Behind a reverse proxy, configure the proxy to set REMOTE_ADDR instead.
     return request.META.get("REMOTE_ADDR")
-
-
-def _college_name(school):
-    """The UI label: the college.display_name setting when one is saved."""
-    saved = SchoolSetting.objects.filter(school=school, key="college.display_name")
-    return saved.values_list("value", flat=True).first() or school.name
 
 
 def _serialise_user(user, school):
@@ -68,10 +61,11 @@ def _serialise_user(user, school):
         ]
         if school and user.role == Role.CLASS_TEACHER
         else [],
+        "term_label": term_label(school),
         "school": (
             {
                 "id": school.pk,
-                "name": _college_name(school),
+                "name": college_name(school),
                 "code": school.code,
                 "board": school.board,
             }
@@ -143,7 +137,7 @@ class LoginView(APIView):
 
         if not user.is_superuser and user.school_id is None:
             return Response(
-                {"detail": "Your account is not linked to a school."},
+                {"detail": "Your account is not linked to a college."},
                 status=status.HTTP_403_FORBIDDEN,
             )
 

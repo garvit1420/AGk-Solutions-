@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useCurrentUser } from '@/features/auth/currentUser'
 import { ApiError, apiFetch } from '@/lib/api'
 import type { QueryKind, SemesterSummary, SubjectStatus, Tabulation, TabulationRow } from '@/types/portal'
 import { RaiseQueryDialog } from './RaiseQueryDialog'
@@ -27,6 +28,7 @@ function StatusBadge({ status }: { status: SubjectStatus }) {
 const shown = (value: number | null) => value ?? '—'
 
 export function TabulationTab() {
+  const { term_label } = useCurrentUser()
   const [chosen, setChosen] = useState<number | null>(null)
   const semesters = useQuery({
     queryKey: ['my-semesters'],
@@ -62,14 +64,14 @@ export function TabulationTab() {
     <div className="grid gap-4">
       {(semesters.data?.results.length ?? 0) > 1 && (
         <Select
-          aria-label="Semester"
+          aria-label={term_label}
           className="justify-self-start"
           value={chosen ?? t?.semester ?? ''}
           onChange={(e) => setChosen(Number(e.target.value))}
         >
           {semesters.data?.results.map((s) => (
             <option key={s.semester} value={s.semester}>
-              Semester {s.semester}
+              {term_label} {s.semester}
               {s.published ? '' : ' (not yet published)'}
             </option>
           ))}
@@ -82,7 +84,7 @@ export function TabulationTab() {
         <>
           {!t.published && (
             <p className="text-sm text-muted-foreground">
-              These marks are provisional: the college has not published this semester yet.
+              These marks are provisional: the college has not published this result yet.
             </p>
           )}
           {t.stale && (
@@ -91,15 +93,17 @@ export function TabulationTab() {
             </p>
           )}
           <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
-            <StatCard label="SGPA" value={shown(t.sgpa)} sub={`Semester ${t.semester}`} />
-            <StatCard label="CGPA" value={shown(t.cgpa)} sub="up to this semester" />
+            <StatCard label="SGPA" value={shown(t.sgpa)} sub={`${term_label} ${t.semester}`} />
+            <StatCard label="CGPA" value={shown(t.cgpa)} sub="cumulative" />
             <StatCard label="Credits earned" value={`${t.credits_earned} / ${t.credits_total}`} />
             <StatCard label="Result" value={STATUS_LABEL[t.status]} />
           </div>
 
           <Card>
             <CardHeader>
-              <CardTitle>Semester {t.semester} tabulation</CardTitle>
+              <CardTitle>
+                {term_label} {t.semester} tabulation
+              </CardTitle>
               <CardDescription>A dash means there is no such paper, or the mark is not entered yet.</CardDescription>
             </CardHeader>
             <CardContent>
@@ -179,7 +183,7 @@ export function TabulationTab() {
                       {b.subject} <span className="text-muted-foreground">({b.code})</span>
                     </span>
                     <span className="text-muted-foreground">
-                      Semester {b.semester} · {b.attempts} attempt{b.attempts > 1 ? 's' : ''}
+                      {term_label} {b.semester} · {b.attempts} attempt{b.attempts > 1 ? 's' : ''}
                     </span>
                   </div>
                 ))}

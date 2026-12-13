@@ -20,6 +20,7 @@ from decimal import Decimal
 from django.db import IntegrityError, transaction
 from django.utils.text import slugify
 
+from apps.core.settings_registry import get_setting
 from apps.audit.models import AuditLog
 from apps.exams.models import Exam
 from apps.schools.models import AcademicYear, ClassLevel, Section
@@ -38,16 +39,6 @@ MAX_TERMS = 4
 MAX_COMPONENTS = 6
 
 # The CBSE-style nine-point scale, used when a school has no grading yet.
-DEFAULT_GRADES = [
-    ("A1", 91, 100, True),
-    ("A2", 81, 90, True),
-    ("B1", 71, 80, True),
-    ("B2", 61, 70, True),
-    ("C1", 51, 60, True),
-    ("C2", 41, 50, True),
-    ("D", 33, 40, True),
-    ("E", 0, 32, False),
-]
 
 
 class SetupError(Exception):
@@ -154,7 +145,8 @@ def status(school):
                         "name": term.name,
                         "weight_percent": str(term.weight_percent),
                         "components": [
-                            {"name": c.name, "max_marks": str(c.max_marks)} for c in term.components.all()
+                            {"name": c.name, "max_marks": str(c.max_marks), "part": c.part}
+                            for c in term.components.all()
                         ],
                         "papers_total": len(wanted),
                         "papers_missing": missing,
@@ -192,7 +184,7 @@ def status(school):
 
 def create_year(school, user, start, end):
     if current_year(school) is not None:
-        raise Conflict("This school already has a current academic year.")
+        raise Conflict("This college already has a current academic year.")
     days = (end - start).days
     if not 200 <= days <= 500:
         raise SetupError("An academic year should run for about a year. Check the two dates.")
@@ -242,7 +234,7 @@ def add_subjects(school, user, level_ids, names):
     names = _clean_names(names)
     levels = list(ClassLevel.objects.filter(school=school, pk__in=set(level_ids)).order_by("number"))
     if not levels or len(levels) != len(set(level_ids)):
-        raise NotFound("One of the chosen classes does not exist.")
+        raise NotFound("One of the chosen semesters does not exist.")
 
     created = skipped = 0
     with transaction.atomic():
@@ -271,7 +263,7 @@ def add_subjects(school, user, level_ids, names):
         _audit(
             school,
             user,
-            f"Added {created} subjects to {len(levels)} classes",
+            f"Added {created} subjects to {len(levels)} semesters",
             {"classes": [level.number for level in levels], "subjects": names},
         )
     return {"created": created, "skipped": skipped}
@@ -280,17 +272,34 @@ def add_subjects(school, user, level_ids, names):
 # --- step 3: exam structure ----------------------------------------------------
 
 
+def _scale_from_settings(school):
+    """A grade scale from the college's ``result.grade_bands`` setting. Passing
+    grades get grade points counting down from 10; grades below the pass mark 0."""
+    bands = sorted(get_setting(school, "result.grade_bands"), key=lambda band: -band[1])
+    passing = get_setting(school, "result.passing_percentage")
+    scale = GradeScale.objects.create(school=school, name="Default grade scale", is_default=True)
+    highest = 100
+    rows = []
+    for position, (grade, lowest) in enumerate(bands):
+        passes = lowest >= passing
+        rows.append(
+            GradeBand(
+                school=school, grade_scale=scale, grade=grade, min_percent=lowest, max_percent=highest,
+                is_pass=passes, grade_point=max(10 - position, 1) if passes else 0,
+            )
+        )
+        highest = max(lowest - 1, 0)
+    GradeBand.objects.bulk_create(rows)
+    return scale
+
+
 def _default_grade_scale(school):
     scale = (
         GradeScale.objects.filter(school=school, is_default=True).first()
         or GradeScale.objects.filter(school=school).first()
     )
     if scale is None:
-        scale = GradeScale.objects.create(school=school, name="CBSE 9-point", is_default=True)
-        GradeBand.objects.bulk_create(
-            GradeBand(school=school, grade_scale=scale, grade=g, min_percent=lo, max_percent=hi, is_pass=ok)
-            for g, lo, hi, ok in DEFAULT_GRADES
-        )
+        scale = _scale_from_settings(school)
     return scale
 
 
@@ -299,7 +308,7 @@ def create_scheme(school, user, name, level_ids, terms, passing_percent):
     year = _require_year(school)
     levels = list(ClassLevel.objects.filter(school=school, pk__in=set(level_ids)).order_by("number"))
     if not levels or len(levels) != len(set(level_ids)):
-        raise NotFound("One of the chosen classes does not exist.")
+        raise NotFound("One of the chosen semesters does not exist.")
     if not 1 <= len(terms) <= MAX_TERMS:
         raise SetupError(f"Use between 1 and {MAX_TERMS} terms.")
     names = [t["name"].strip().lower() for t in terms]
@@ -348,6 +357,9 @@ def create_scheme(school, user, name, level_ids, terms, passing_percent):
                         term=term,
                         name=c["name"].strip(),
                         code=f"T{t_index}E{c_index}",
+                        # bulk_create skips save(), so the part is settled here.
+                        part=c.get("part")
+                        or AssessmentComponent.guess_part(c["name"], f"T{t_index}E{c_index}", False),
                         max_marks=c["max_marks"],
                         sequence=c_index,
                     )
@@ -356,7 +368,7 @@ def create_scheme(school, user, name, level_ids, terms, passing_percent):
             _audit(
                 school,
                 user,
-                f"Created exam structure \"{scheme_name}\" for {len(levels)} classes",
+                f"Created exam structure \"{scheme_name}\" for {len(levels)} semesters",
                 {"scheme": scheme.pk, "classes": [level.number for level in levels]},
             )
     except IntegrityError:

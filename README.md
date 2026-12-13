@@ -30,8 +30,8 @@ Results cannot be published while a blocking discrepancy is open. Publishing re-
 | Exam-cell teacher | All queries, answer sheet approvals and student photos (set `is_exam_cell` in `/admin/`) |
 | Student | Own results, fees, queries, feedback, profile and marksheet. Students cannot change their password |
 | Principal | Everything in the office screens, including publishing |
-| School Admin | Setup, students and office screens |
-| Class Teacher, Subject Teacher | Office screens limited to their own section or subjects (school model) |
+| College Admin | Setup, students and office screens |
+| Class Coordinator, Subject Teacher | Office screens limited to their own section or subjects |
 | Accountant, Parent | Fees; only useful with `FEATURE_FEES=True` |
 | Django superuser | `/admin/` and `/api/settings/` |
 
@@ -66,13 +66,37 @@ npm run dev
 
 Open http://127.0.0.1:5173.
 
-The demo is one college with 3 departments, semesters 3 and 5 with a published earlier semester each, 360 students, 9 teachers, fees, a few queries and 27 planted errors. `--per-section N` changes the class size (default 30). Logins are in [DEMO_LOGINS.md](DEMO_LOGINS.md).
+The demo is one college with 3 departments, semesters 3 and 5 with a published earlier semester each, 360 students, 9 teachers, fees, a few queries and 27 planted errors. Logins are in [DEMO_LOGINS.md](DEMO_LOGINS.md).
 
 Without `DEMO_MODE=True` every login gets its own random password, written once to `backend/demo_credentials.csv` (not committed). To give a student a new one:
 
 ```bash
 python manage.py reset_student_password <username>
 ```
+
+### Demo data and your own college
+
+The demo college is read from the workbooks in `backend/fixtures/demo_data/`; nothing about it is in the code.
+
+| Workbook | Sheets |
+|---|---|
+| `college.xlsx` | college, sessions, grade_scale, papers, settings (`value` is JSON) |
+| `departments_subjects.xlsx` | departments, subjects, sections |
+| `teachers.xlsx` | staff, teachers, assignments |
+| `students.xlsx` | students, enrolments |
+| `marks.xlsx` | exams, marks (`AB` for absent), planted_errors |
+| `fees.xlsx` | demands, payments |
+| `activity.xlsx` | queries, answer_sheets |
+
+Copy the folder, edit it and run:
+
+```bash
+python manage.py seed_demo --reset --data-dir path/to/your/workbooks
+```
+
+A college that does not use semesters can set `college.term_label` to "Year" or "Trimester". The `schools` app and `School` model keep their internal names; everything people read says college.
+
+Keep the sheet and column names. A wrong row stops the seed with its file, sheet and row number, and nothing is saved. `--per-section 12` loads only roll numbers 1 to 12 of each section (all the sample errors are on those). `seed_demo` is for demo data: it makes every account new.
 
 To recompute results after marks change:
 
@@ -84,9 +108,11 @@ python manage.py compute_results <term_id> [--department CSE]
 
 Environment variables (`backend/.env`, never committed): `FEATURE_FEES`, `FEATURE_ATTENDANCE` (both off), `AI_API_KEY`, `AI_BASE_URL`, `ANALYSIS_MODE`, `PRIVATE_MEDIA_ROOT`. See `backend/.env.example`.
 
-Also: `DEMO_MODE`, `PAYMENT_GATEWAY` with `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`, `PUBLIC_BASE_URL`, `MARKSHEET_SIGN_P12` and `MARKSHEET_SIGN_PASSWORD`.
+Also: `TIME_ZONE`, `DEMO_PASSWORD`, `DEMO_MODE`, `PAYMENT_GATEWAY` with `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` and `RAZORPAY_WEBHOOK_SECRET`, `PUBLIC_BASE_URL`, `MARKSHEET_SIGN_P12` and `MARKSHEET_SIGN_PASSWORD`.
 
-College settings (grade bands, pass mark, rules, fees, query window, AI limits, display name) are changed by a superuser in `/admin/` or with `PATCH /api/settings/`.
+The frontend has one optional build setting, `VITE_LOGIN_FOOTER` (see `frontend/.env.example`).
+
+College settings (grade bands, pass mark, rules, fees, query window, AI limits, display name, and `college.term_label` for "Semester", "Year" and so on) are changed by a superuser in `/admin/` or with `PATCH /api/settings/`.
 
 ### Online fee payment
 

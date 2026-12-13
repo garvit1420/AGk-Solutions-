@@ -1,4 +1,5 @@
 import { Skeleton } from '@/components/ui/skeleton'
+import { useCurrentUser } from '@/features/auth/currentUser'
 import type { Profile } from '@/types/portal'
 import { useMyProfile } from './useMyProfile'
 
@@ -24,6 +25,7 @@ export function Avatar({ profile }: { profile: Pick<Profile, 'name' | 'photo_url
 /** Who is signed in, at the top of every student page. */
 export function ProfileHeader() {
   const profile = useMyProfile()
+  const { term_label } = useCurrentUser()
   const p = profile.data
   if (profile.isPending) return <Skeleton className="mb-6 h-20 rounded-xl" />
   if (!p) return null
@@ -31,7 +33,7 @@ export function ProfileHeader() {
     p.roll_number !== null && `Roll ${p.roll_number}`,
     p.enrollment_no && `Enrollment ${p.enrollment_no}`,
     p.department,
-    p.semester && `Semester ${p.semester}`,
+    p.semester && `${term_label} ${p.semester}`,
   ].filter(Boolean)
 
   return (

@@ -64,7 +64,7 @@ class Exam(TenantModel):
         if self.subject_id and self.section_id:
             if self.subject.class_level_id != self.section.class_level_id:
                 raise ValidationError(
-                    {"subject": "Subject and section belong to different class levels."}
+                    {"subject": "Subject and section belong to different semesters."}
                 )
 
 

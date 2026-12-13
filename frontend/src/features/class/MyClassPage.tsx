@@ -64,7 +64,7 @@ export function MyClassPage() {
       apiFetch<{ computed: number }>('/class/compute/', { method: 'POST', body: { term: termId, section: sectionId } }),
     onMutate: () => setNotice(null),
     onSuccess: (r) => {
-      setNotice(`Report cards made for ${r.computed} students. Open any one to check it.`)
+      setNotice(`Grade cards made for ${r.computed} students. Open any one to check it.`)
       void queryClient.invalidateQueries({ queryKey: ['class-sheet'] })
       void queryClient.invalidateQueries({ queryKey: ['results'] })
     },
@@ -76,13 +76,13 @@ export function MyClassPage() {
   return (
     <div className="grid gap-4">
       <PageHeader
-        title={data ? `My class · ${data.section.label}` : 'My class'}
-        description={`${term.name}: what each subject teacher has entered for your class. Make the report cards when the marks are in, add a remark for each child, then the principal publishes them.`}
+        title={data ? `My section · ${data.section.label}` : 'My section'}
+        description={`${term.name}: what each subject teacher has entered for your section. Make the grade cards when the marks are in, add a remark for each student, then the principal publishes them.`}
         actions={
           data && (
             <Button disabled={make.isPending || data.students.length === 0} onClick={() => make.mutate(data.section.id)}>
               {make.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Wand2 aria-hidden />}
-              {data.results_made ? 'Update report cards' : 'Make report cards'}
+              {data.results_made ? 'Update grade cards' : 'Make grade cards'}
             </Button>
           )
         }
@@ -106,12 +106,12 @@ export function MyClassPage() {
       )}
 
       {notice && <SuccessAlert>{notice}</SuccessAlert>}
-      <ErrorAlert error={sheet.error} fallback="Could not load your class." />
-      <ErrorAlert error={make.error} fallback="Could not make the report cards." />
+      <ErrorAlert error={sheet.error} fallback="Could not load your section." />
+      <ErrorAlert error={make.error} fallback="Could not make the grade cards." />
       {sheet.isPending && <Skeleton className="h-48" />}
 
       {data && !data.in_scheme && (
-        <ErrorAlert error={new Error(`${term.name} has no exam structure for this class yet. Ask the principal to finish the school setup.`)} />
+        <ErrorAlert error={new Error(`${term.name} has no exam structure for this section yet. Ask the principal to finish the college setup.`)} />
       )}
 
       {data && data.subjects.length > 0 && (
@@ -140,7 +140,7 @@ export function MyClassPage() {
             </ul>
             {incomplete.length > 0 && (
               <p className="text-sm text-muted-foreground">
-                Still waiting on {incomplete.map((s) => s.name).join(', ')}. A report card made now shows those as
+                Still waiting on {incomplete.map((s) => s.name).join(', ')}. A grade card made now shows those as
                 incomplete. Make them again once the marks are in. Remarks you have written are kept.
               </p>
             )}
@@ -149,7 +149,7 @@ export function MyClassPage() {
       )}
 
       {data && data.in_scheme && data.subjects.length === 0 && (
-        <p className="text-sm text-muted-foreground">No subjects are set up for this class yet.</p>
+        <p className="text-sm text-muted-foreground">No subjects are set up for this section yet.</p>
       )}
 
       {data && data.students.length > 0 && (
@@ -170,7 +170,7 @@ export function MyClassPage() {
                   {attendance && <TableHead>Attendance</TableHead>}
                   <TableHead>Result</TableHead>
                   <TableHead>Remark</TableHead>
-                  <TableHead className="pr-4 text-right">Report card</TableHead>
+                  <TableHead className="pr-4 text-right">Grade card</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
@@ -384,7 +384,7 @@ function StudentRow({ student, subjects }: { student: ClassSheetStudent; subject
             maxLength={300}
             disabled={locked}
             onChange={(e) => setRemark(e.target.value)}
-            placeholder={result ? 'e.g. Good progress' : 'Make the report card first'}
+            placeholder={result ? 'e.g. Good progress' : 'Make the grade card first'}
             className="w-52"
           />
           <Button

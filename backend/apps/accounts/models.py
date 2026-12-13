@@ -89,10 +89,10 @@ class User(AbstractUser):
         if self.is_superuser:
             if self.school_id is not None:
                 raise ValidationError(
-                    {"school": "Platform superusers must not belong to a school."}
+                    {"school": "Platform superusers must not belong to a college."}
                 )
         elif self.school_id is None:
-            raise ValidationError({"school": "A school is required for non-superusers."})
+            raise ValidationError({"school": "A college is required for non-superusers."})
 
     @property
     def is_school_staff(self):

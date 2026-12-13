@@ -31,6 +31,8 @@ export interface SessionUser {
   /** Parts of the old school product that are switched off for the college. */
   features: { fees: boolean; attendance: boolean }
   is_exam_cell: boolean
+  /** What one study period is called, e.g. "Semester". */
+  term_label: string
 }
 
 export type Session = { authenticated: false } | { authenticated: true; user: SessionUser }

@@ -20,10 +20,10 @@ class UserAdmin(DjangoUserAdmin):
     search_fields = ["username", "first_name", "last_name", "email"]
 
     fieldsets = DjangoUserAdmin.fieldsets + (
-        ("School", {"fields": ("school", "role", "phone", "must_change_password")}),
+        ("College", {"fields": ("school", "role", "phone", "must_change_password")}),
     )
     add_fieldsets = DjangoUserAdmin.add_fieldsets + (
-        ("School", {"fields": ("school", "role", "phone")}),
+        ("College", {"fields": ("school", "role", "phone")}),
     )
 
     @admin.action(description="Reset password (students)")

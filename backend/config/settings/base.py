@@ -154,7 +154,7 @@ SECURE_CROSS_ORIGIN_OPENER_POLICY = "same-origin"
 # --- Internationalisation -------------------------------------------------
 
 LANGUAGE_CODE = "en-in"
-TIME_ZONE = "Asia/Kolkata"
+TIME_ZONE = env("TIME_ZONE", default="Asia/Kolkata")
 USE_I18N = True
 USE_TZ = True
 
@@ -233,6 +233,8 @@ REST_FRAMEWORK = {
 # random passwords, written once to DEMO_CREDENTIALS_PATH (git-ignored).
 
 DEMO_MODE = env.bool("DEMO_MODE", default=False)
+# The one password of every seeded demo login when DEMO_MODE is on.
+DEMO_PASSWORD = env("DEMO_PASSWORD", default="Sunrise@2026")
 DEMO_CREDENTIALS_PATH = BASE_DIR / "demo_credentials.csv"
 
 

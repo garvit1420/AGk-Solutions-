@@ -150,7 +150,7 @@ function UploadForm({
           </ul>
         )}
         <div className="grid gap-4 sm:grid-cols-2">
-          <Dropzone label="Question paper" hint="One file for the whole class" files={question} onChange={setQuestion} />
+          <Dropzone label="Question paper" hint="One file for the whole section" files={question} onChange={setQuestion} />
           <Dropzone
             label="Answer sheets"
             hint="Drag all of them here"
@@ -392,7 +392,7 @@ function Summary({ paperId }: { paperId: number }) {
   return (
     <Card>
       <CardHeader>
-        <CardTitle>What the class found hard</CardTitle>
+        <CardTitle>What the section found hard</CardTitle>
         <CardDescription>Students with each weak topic, out of {data.analysed} analysed.</CardDescription>
       </CardHeader>
       <CardContent>

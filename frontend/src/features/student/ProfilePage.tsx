@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useCurrentUser } from '@/features/auth/currentUser'
 import { apiFetch } from '@/lib/api'
 import type { SemesterSummary } from '@/types/portal'
 import { RaiseQueryDialog } from './RaiseQueryDialog'
@@ -15,6 +16,7 @@ import { useMyQueries } from './useMyQueries'
 
 export function ProfilePage() {
   const profile = useMyProfile()
+  const { term_label } = useCurrentUser()
   const semesters = useQuery({
     queryKey: ['my-semesters'],
     queryFn: ({ signal }) => apiFetch<{ results: SemesterSummary[] }>('/me/semesters/', { signal }),
@@ -30,7 +32,7 @@ export function ProfilePage() {
         ['Enrollment number', p.enrollment_no],
         ['Admission number', p.admission_number],
         ['Branch', p.department],
-        ['Semester', p.semester],
+        [term_label, p.semester],
         ['Section', p.section],
       ]
     : []
@@ -68,17 +70,17 @@ export function ProfilePage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
-          <ErrorAlert error={semesters.error} fallback="Could not load your semesters." />
+          <ErrorAlert error={semesters.error} fallback="Could not load your results." />
           {semesters.data && published.length === 0 && (
             <p className="text-sm text-muted-foreground">
-              A marksheet is available once a semester result is published.
+              A marksheet is available once a result is published.
             </p>
           )}
           <ul className="grid gap-2">
             {published.map((s) => (
               <li key={s.semester} className="flex flex-wrap items-center justify-between gap-2">
                 <span className="text-sm">
-                  Semester {s.semester}
+                  {term_label} {s.semester}
                   {s.sgpa !== null && ` · SGPA ${s.sgpa}`}
                 </span>
                 <a

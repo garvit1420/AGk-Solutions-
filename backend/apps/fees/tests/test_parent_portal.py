@@ -295,7 +295,7 @@ class ParentPortalTests(ParentFixtures):
         self.assertTrue(diya["fully_paid"])
         self.assertFalse(aarav["fully_paid"])
         self.assertEqual(aarav["balance_after"], "4000.00")
-        self.assertEqual(aarav["section"], "Class 10 - A")
+        self.assertEqual(aarav["section"], "Semester 10 - A")
         self.assertEqual(feed["today"], {"count": 2, "total": "6000.00"})
 
     def test_feed_can_be_narrowed_to_online_payments(self):

@@ -27,7 +27,7 @@ MEDIA = Path(tempfile.mkdtemp(prefix="agk-test-media-"))
 class EngineAgainstSeedTests(TestCase):
     @classmethod
     def setUpTestData(cls):
-        call_command("seed_demo", per_section=15, seed=7, stdout=io.StringIO())
+        call_command("seed_demo", per_section=15, stdout=io.StringIO())
         cls.school = School.objects.get(code="sunrise")
         # The demo turns fees on; these tests are about the defaults.
         SchoolSetting.objects.filter(school=cls.school, key="feature.fees").delete()

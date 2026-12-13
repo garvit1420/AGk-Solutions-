@@ -6,6 +6,7 @@ from django.core.validators import MaxValueValidator, MinValueValidator, RegexVa
 from django.db import models
 from django.utils import timezone
 
+from apps.core.settings_registry import term_label
 from apps.core.models import TenantModel, TimeStampedModel
 
 def private_storage():
@@ -26,7 +27,7 @@ class School(TimeStampedModel):
     code = models.SlugField(
         max_length=20,
         unique=True,
-        help_text="Short unique identifier, e.g. 'sunrise-jodhpur'.",
+        help_text="Short unique identifier, e.g. 'mbm-jodhpur'.",
     )
     board = models.CharField(
         max_length=20,
@@ -54,29 +55,29 @@ class School(TimeStampedModel):
         help_text="Block exam eligibility when fees are unpaid.",
     )
     fee_gate_from_class = models.PositiveSmallIntegerField(
-        default=9,
+        "fee gate from semester",
+        default=1,
         validators=[MinValueValidator(1), MaxValueValidator(12)],
         help_text=(
-            "Lowest class at which unpaid fees block the exam itself. Below "
-            "this, the report card is withheld instead. Under the RTE Act, "
-            "young children should not be barred from examinations."
+            "Lowest semester at which unpaid fees block the exam itself. Below "
+            "this, the grade card is withheld instead."
         ),
     )
     no_detention_up_to_class = models.PositiveSmallIntegerField(
-        default=8,
+        "automatic promotion up to semester",
+        default=0,
         validators=[MaxValueValidator(12)],
         help_text=(
-            "Students up to this class are always promoted (RTE Act no-detention "
-            "policy); failed subjects are still listed for remedial support. "
-            "0 disables it. States that hold Class 5/8 exams set this lower."
+            "Students up to this semester are always promoted; failed subjects are "
+            "still listed for remedial support. 0 disables it."
         ),
     )
     compartment_max_subjects = models.PositiveSmallIntegerField(
         default=2,
         validators=[MaxValueValidator(5)],
         help_text=(
-            "Above the no-detention class, failing up to this many subjects "
-            "means a compartment (supplementary) exam; more means detained."
+            "Above the automatic-promotion semester, failing up to this many subjects "
+            "means a supplementary exam; more means the year is repeated."
         ),
     )
 
@@ -84,6 +85,7 @@ class School(TimeStampedModel):
 
     class Meta:
         ordering = ["name"]
+        verbose_name = "college"
 
     def __str__(self):
         return self.name
@@ -121,15 +123,16 @@ class AcademicYear(TenantModel):
 
 
 class ClassLevel(TenantModel):
-    """A standard, e.g. Class 7. Subjects and exam schemes attach here."""
+    """A semester, e.g. Semester 3. Subjects and exam schemes attach here."""
 
     number = models.PositiveSmallIntegerField(
         validators=[MinValueValidator(1), MaxValueValidator(12)]
     )
-    name = models.CharField(max_length=50, blank=True, help_text="Defaults to 'Class <n>'.")
+    name = models.CharField(max_length=50, blank=True, help_text="Defaults to the term label and number, e.g. 'Semester 3'.")
 
     class Meta:
         ordering = ["number"]
+        verbose_name = "semester"
         constraints = [
             models.UniqueConstraint(
                 fields=["school", "number"], name="unique_class_level_per_school"
@@ -137,21 +140,22 @@ class ClassLevel(TenantModel):
         ]
 
     def __str__(self):
-        return self.name or f"Class {self.number}"
+        return self.name or f"{term_label(self.school)} {self.number}"
 
     def save(self, *args, **kwargs):
         if not self.name:
-            self.name = f"Class {self.number}"
+            self.name = f"{term_label(self.school)} {self.number}"
         super().save(*args, **kwargs)
 
 
 class Section(TenantModel):
-    """A division of a class, e.g. 7-B, with a class teacher in charge."""
+    """A division of a semester, e.g. CSE-A, with a class coordinator in charge."""
 
-    class_level = models.ForeignKey(ClassLevel, on_delete=models.CASCADE, related_name="sections")
+    class_level = models.ForeignKey(ClassLevel, verbose_name="semester", on_delete=models.CASCADE, related_name="sections")
     name = models.CharField(max_length=10, help_text="e.g. A, B, C")
     class_teacher = models.ForeignKey(
         "accounts.User",
+        verbose_name="class coordinator",
         on_delete=models.SET_NULL,
         null=True,
         blank=True,
@@ -218,7 +222,7 @@ class Student(TenantModel):
         OTHER = "other", "Other"
 
     admission_number = models.CharField(
-        max_length=30, help_text="Permanent school admission number."
+        max_length=30, help_text="Permanent college admission number."
     )
     first_name = models.CharField(max_length=100)
     last_name = models.CharField(max_length=100, blank=True)

@@ -141,7 +141,7 @@ export function ResultsPage() {
                 {user.features.attendance && (
                   <TableHead className="hidden text-right md:table-cell">Attendance</TableHead>
                 )}
-                <TableHead className="pr-4 text-right">Report card</TableHead>
+                <TableHead className="pr-4 text-right">Grade card</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>

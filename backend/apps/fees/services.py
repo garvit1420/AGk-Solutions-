@@ -64,7 +64,7 @@ def decide(school, class_number, outstanding):
         return ExamEligibility.Decision.BLOCKED, f"Rs. {outstanding} fees outstanding"
     return (
         ExamEligibility.Decision.RESULT_WITHHELD,
-        f"Rs. {outstanding} fees outstanding; may sit exams, report card withheld",
+        f"Rs. {outstanding} fees outstanding; may sit exams, grade card withheld",
     )
 
 
@@ -251,7 +251,7 @@ def send_fee_reminders(school, term):
         consequence = (
             "Your ward will not be permitted to sit the examinations until the dues are cleared."
             if decision == ExamEligibility.Decision.BLOCKED
-            else "The report card will be withheld until the dues are cleared."
+            else "The grade card will be withheld until the dues are cleared."
         )
         send_mail(
             subject=f"{school.name}: fee reminder before {term.name}",
@@ -259,7 +259,7 @@ def send_fee_reminders(school, term):
                 f"Dear {enrolment.student.guardian_name or 'Parent/Guardian'},\n\n"
                 f"Fees of Rs. {amount} are outstanding for {enrolment.student.full_name} "
                 f"({enrolment.section}). {consequence}\n\n"
-                f"Please contact the school office if you have already paid.\n\n"
+                f"Please contact the college office if you have already paid.\n\n"
                 f"{school.name}"
             ),
             from_email=None,

@@ -47,7 +47,10 @@ REGISTRY: dict[str, Spec] = {
     "rules.r13.low_score": Spec("float", 25, 0, 100, "rules"),
     "rules.r14.min_students": Spec("int", 10, 2, 500, "rules"),
     "marks.allow_edit_after_compute": Spec("bool", False, group="marks"),
-    "college.display_name": Spec("str", "Sunrise Public School", 1, 120, "college"),
+    # Empty: the college's own name is shown.
+    "college.display_name": Spec("str", "", 0, 120, "college"),
+    # What one study period is called: "Semester", "Year", "Trimester".
+    "college.term_label": Spec("str", "Semester", 1, 30, "college"),
     "ai.provider": Spec("choice", "disabled", group="ai", choices=AI_PROVIDERS),
     "ai.model": Spec("str", "", 0, 80, "ai"),
     "ai.allow_external": Spec("bool", False, group="ai"),
@@ -185,6 +188,15 @@ def get_setting(school, key):
         if row is not None:
             return row
     return default_for(key)
+
+
+def college_name(school):
+    """The name shown to people: the override when set, else the school's own."""
+    return get_setting(school, "college.display_name") or school.name
+
+
+def term_label(school):
+    return get_setting(school, "college.term_label")
 
 
 def feature_on(name, school=None):
