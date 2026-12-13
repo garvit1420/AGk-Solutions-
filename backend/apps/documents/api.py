@@ -28,7 +28,6 @@ from apps.core.tenancy import school_of
 from apps.ingestion.sheets import build_workbook
 from apps.core.settings_registry import term_label
 from apps.schools.models import Section
-from apps.schools.visibility import own_class_only
 
 from . import erp_sync, services
 from .engine.template import all_elements, sides
@@ -39,7 +38,7 @@ from .sources.school import DATASETS
 from .starter_templates import DEFAULT_STARTER, back_layouts, context_for, starter_list, starter_template
 from .template_import import capabilities, import_template
 
-STUDIO_ROLES = (Role.PRINCIPAL, Role.ADMIN, Role.CLASS_TEACHER)
+STUDIO_ROLES = (Role.PRINCIPAL,)
 MAX_TEMPLATE_JSON = 2 * 1024 * 1024
 MAX_ELEMENTS = 600
 
@@ -53,10 +52,7 @@ class UploadThrottled(APIView):
 
 
 def visible_projects(request):
-    projects = DocumentProject.objects.filter(school=school_of(request))
-    if request.user.role == Role.CLASS_TEACHER:
-        projects = projects.filter(created_by=request.user)
-    return projects
+    return DocumentProject.objects.filter(school=school_of(request))
 
 
 def get_project(request, pk):
@@ -172,10 +168,7 @@ class MetaView(APIView):
 
     def get(self, request):
         school = school_of(request)
-        allowed = own_class_only(school, request.user)
         sections = Section.objects.filter(school=school).select_related("class_level")
-        if allowed is not None:
-            sections = sections.filter(pk__in=allowed)
         terms = Term.objects.filter(school=school, exam_scheme__academic_year__is_current=True).select_related("exam_scheme")
         return Response({
             "kinds": [{"value": k.value, "label": k.label} for k in DocumentKind],

@@ -5,9 +5,8 @@ import { AppShell } from '@/components/layout/AppShell'
 import { LoginPage } from '@/features/auth/LoginPage'
 import { ChangePasswordPage } from '@/features/auth/ChangePasswordPage'
 import { RequireAuth } from '@/features/auth/RequireAuth'
-import { ConfigureOnly, ParentOnly, StaffOnly, StudentOnly, TeacherOnly } from '@/features/auth/RoleGate'
+import { ConfigureOnly, StaffOnly, StudentOnly, TeacherOnly } from '@/features/auth/RoleGate'
 import { DashboardPage } from '@/features/dashboard/DashboardPage'
-import { ParentShell } from '@/features/parent/ParentShell'
 import { SetupShell } from '@/features/setup/SetupShell'
 import { StudentShell } from '@/features/student/StudentShell'
 import { TeacherShell } from '@/features/teacher/TeacherShell'
@@ -97,23 +96,6 @@ const router = createBrowserRouter([
                 path: 'photos',
                 lazy: async () => ({ Component: (await import('@/features/teacher/PhotosPage')).PhotosPage }),
               },
-            ],
-          },
-        ],
-      },
-      // Parents get their own portal. Everything below is staff-only.
-      {
-        element: <ParentOnly />,
-        children: [
-          {
-            element: <ParentShell />,
-            children: [
-              ...['parent', 'parent/report-cards', 'parent/fees', 'parent/receipts'].map((path) => ({
-                path,
-                lazy: async () => ({
-                  Component: (await import('@/features/parent/ParentHomePage')).ParentHomePage,
-                }),
-              })),
             ],
           },
         ],

@@ -76,7 +76,7 @@ export function ExamSheetPage() {
         <Alert>
           <Lock aria-hidden />
           <AlertDescription>
-            You can view this paper, but only its subject teacher, the class coordinator or an admin can change it.
+            You can view this paper, but only its teacher or the principal can change it.
           </AlertDescription>
         </Alert>
       )}

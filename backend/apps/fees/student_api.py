@@ -1,6 +1,6 @@
 """A student's own fees.
 
-Answers to the two questions of plan section 2.1: ``IsParent`` does accept the
+Answers to the two questions of plan section 2.1: ``IsPortalStudent`` does accept the
 student role (the older parent paths stay as they were), and college students
 have ``Enrolment`` rows, so fee demands stay tied to the enrolment and only
 needed seeding. Nothing here takes a student id from the client.

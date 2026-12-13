@@ -15,7 +15,7 @@ from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.api.permissions import IsParent
+from apps.api.permissions import IsPortalStudent
 from apps.core.tenancy import school_of
 from apps.reports.models import AnnualResult, TermResult
 from apps.schools.models import AcademicYear, Enrolment, GuardianLink
@@ -95,7 +95,7 @@ def _result_rows(school, enrolment_ids):
 class ChildrenView(APIView):
     """The parent's children with dues, per-fee breakdown, exam status and receipts."""
 
-    permission_classes = [IsParent]
+    permission_classes = [IsPortalStudent]
 
     def get(self, request):
         school = school_of(request)
@@ -206,7 +206,7 @@ class PaySerializer(serializers.Serializer):
 class PayView(APIView):
     """Pays some or all of a child's outstanding fees through the gateway."""
 
-    permission_classes = [IsParent]
+    permission_classes = [IsPortalStudent]
     throttle_scope = "payments"
 
     def post(self, request):
@@ -291,7 +291,7 @@ class VerifyPaymentView(APIView):
     own copy of the order, which this server created, never from the request.
     """
 
-    permission_classes = [IsParent]
+    permission_classes = [IsPortalStudent]
     throttle_scope = "payments"
 
     def post(self, request):

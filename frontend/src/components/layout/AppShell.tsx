@@ -29,9 +29,7 @@ import { useTerm } from '@/features/term/termContext'
 import { TermProvider } from '@/features/term/TermProvider'
 import { apiFetch } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import type { DashboardData, Role } from '@/types/api'
-
-const STAFF: Role[] = ['principal', 'admin', 'accountant', 'class_teacher', 'subject_teacher']
+import type { DashboardData } from '@/types/api'
 
 interface NavItem {
   to: string
@@ -39,49 +37,44 @@ interface NavItem {
   icon: LucideIcon
   step?: number
   end?: boolean
-  roles: Role[]
 }
 
-// Mirrors the server's permissions, so nobody is shown a page that would only
-// answer "access denied". The server still enforces every rule itself.
+// Only the principal reaches this layout; teachers and students have their own.
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'Overview',
-    items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, roles: STAFF }],
+    items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }],
   },
   {
     title: 'Result pipeline',
     items: [
-      { to: '/fees', label: 'Fees & eligibility', icon: IndianRupee, step: 1, roles: ['principal', 'admin', 'accountant'] },
+      { to: '/fees', label: 'Fees & eligibility', icon: IndianRupee, step: 1 },
       {
         to: '/exams',
         label: 'Exams & marks',
         icon: FileSpreadsheet,
         step: 2,
-        roles: ['principal', 'admin', 'class_teacher', 'subject_teacher'],
       },
       {
         to: '/validation',
         label: 'Discrepancy check',
         icon: ShieldAlert,
         step: 3,
-        roles: ['principal', 'admin', 'class_teacher', 'subject_teacher'],
       },
-      { to: '/results', label: 'Results', icon: Award, step: 4, roles: ['principal', 'admin', 'class_teacher'] },
+      { to: '/results', label: 'Results', icon: Award, step: 4 },
     ],
   },
   {
     title: 'Create',
-    items: [{ to: '/documents', label: 'Document studio', icon: Sparkles, roles: ['principal', 'admin', 'class_teacher'] }],
+    items: [{ to: '/documents', label: 'Document studio', icon: Sparkles }],
   },
   {
     title: 'Records',
     items: [
-      { to: '/students', label: 'Students', icon: Users, roles: STAFF },
-      { to: '/setup', label: 'College setup', icon: Settings, roles: ['principal', 'admin'] },
-      { to: '/my-class', label: 'Section grade cards', icon: School, roles: ['class_teacher'] },
-      { to: '/my-classes', label: 'My sections', icon: GraduationCap, roles: ['class_teacher', 'subject_teacher'] },
-      { to: '/my-classes', label: 'Teaching assignments', icon: GraduationCap, roles: ['principal', 'admin'] },
+      { to: '/students', label: 'Students', icon: Users },
+      { to: '/setup', label: 'College setup', icon: Settings },
+      { to: '/my-class', label: 'Section grade cards', icon: School },
+      { to: '/my-classes', label: 'Teaching assignments', icon: GraduationCap },
     ],
   },
 ]
@@ -129,7 +122,6 @@ function Shell() {
   const groups = NAV_GROUPS.map((g) => ({
     ...g,
     items: g.items
-      .filter((item) => user.role && item.roles.includes(user.role))
       .filter((item) => item.to !== '/fees' || user.features.fees)
       .map((item) => (item.step ? { ...item, step: ++step } : item)),
   })).filter((g) => g.items.length > 0)
@@ -222,11 +214,7 @@ function Shell() {
           </div>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="truncate text-sm font-medium text-white">{displayName}</div>
-            <div className="truncate text-xs text-sidebar-foreground/70">
-              {user.role_label}
-              {user.class_sections.length > 0 &&
-                ` · ${user.class_sections.map((s) => s.label.replace(`${user.term_label} `, '')).join(', ')}`}
-            </div>
+            <div className="truncate text-xs text-sidebar-foreground/70">{user.role_label}</div>
           </div>
           <Link
             to="/change-password"

@@ -17,7 +17,6 @@ from rest_framework.views import APIView
 
 from apps.academics.api import resolve_term
 from apps.academics.models import Subject, TeacherAssignment
-from apps.accounts.constants import Role
 from apps.api.permissions import CanManageClass
 from apps.audit.models import AuditLog
 from apps.core.tenancy import school_of
@@ -29,31 +28,25 @@ from . import services
 from .models import TermResult
 
 MAX_REMARK_LENGTH = 300
-SEE_ANY_SECTION = (Role.PRINCIPAL, Role.ADMIN)
 
 
 def _visible_sections(request):
-    """Sections this user may open: their own as class teacher, any for the head."""
     sections = Section.objects.filter(school=school_of(request)).select_related("class_level")
-    if request.user.role not in SEE_ANY_SECTION:
-        sections = sections.filter(class_teacher=request.user)
     return sections.order_by("class_level__number", "name")
 
 
 def _section_for(request, raw):
-    """The section named by ``raw``, or the user's only/first one when omitted."""
+    """The section named by ``raw``, or the first one when omitted."""
     sections = _visible_sections(request)
     if raw in (None, ""):
         section = sections.first()
-        if section is None:
-            raise PermissionDenied("You are not the class coordinator of any section.")
-        return section
-    try:
-        section = sections.filter(pk=int(raw)).first()
-    except (TypeError, ValueError):
-        section = None
+    else:
+        try:
+            section = sections.filter(pk=int(raw)).first()
+        except (TypeError, ValueError):
+            section = None
     if section is None:
-        raise PermissionDenied("You are not the class coordinator of this section.")
+        raise PermissionDenied("That section does not exist.")
     return section
 
 

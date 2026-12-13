@@ -18,7 +18,7 @@ import { KIND_COPY } from './kinds'
 import { NewProjectDialog } from './NewProjectDialog'
 
 /** Roles the server lets into the document studio. */
-export const STUDIO_ROLES = new Set(['principal', 'admin', 'class_teacher'])
+export const STUDIO_ROLES = new Set(['principal'])
 
 const CARDS: {
   kind: DocumentKind

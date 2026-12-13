@@ -6,18 +6,15 @@ from django.db.models import Count
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
-from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.academics.api import resolve_term
-from apps.accounts.constants import CONFIGURATION_ROLES
 from apps.api.pagination import DefaultPagination
 from apps.api.permissions import CanResolveDiscrepancies, IsSchoolStaff
 from apps.audit.models import AuditLog
 from apps.core.settings_registry import load_settings
 from apps.core.tenancy import school_of
-from apps.schools.visibility import own_class_only
 
 from .engine import run_validation
 from .models import Discrepancy, Severity, ValidationRun
@@ -78,9 +75,6 @@ class ValidationSummaryView(APIView):
             .first()
         )
         scope = Discrepancy.objects.filter(school=school, term=term)
-        own = own_class_only(school, request.user)
-        if own is not None:
-            scope = scope.filter(section_id__in=own)
         rows = (
             scope
             .values("rule_code", "severity", "status")
@@ -144,9 +138,6 @@ class DiscrepancyListView(APIView):
             )
             .order_by("status", "rule_code", "section__class_level__number", "section__name", "id")
         )
-        own = own_class_only(school, request.user)
-        if own is not None:
-            qs = qs.filter(section_id__in=own)
         params = request.query_params
         for param, field in (
             ("severity", "severity"),
@@ -211,9 +202,6 @@ class CloseDiscrepancyView(APIView):
     def post(self, request, pk):
         school = school_of(request)
         findings = Discrepancy.objects.filter(school=school)
-        own = own_class_only(school, request.user)
-        if own is not None:
-            findings = findings.filter(section_id__in=own)
         discrepancy = get_object_or_404(findings, pk=pk)
         serializer = CloseDiscrepancySerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -227,13 +215,6 @@ class CloseDiscrepancyView(APIView):
                 {"detail": "Blockers cannot be acknowledged. Fix the data, or dismiss it as not an error."},
                 status=400,
             )
-        if (
-            action == "dismiss"
-            and discrepancy.severity == Severity.BLOCKER
-            and request.user.role not in CONFIGURATION_ROLES
-        ):
-            raise PermissionDenied("Only an admin or the principal can dismiss a blocker.")
-
         status_for = {
             "acknowledge": Discrepancy.Status.ACKNOWLEDGED,
             "dismiss": Discrepancy.Status.DISMISSED,

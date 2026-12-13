@@ -34,12 +34,12 @@ class ApiSecurityTestCase(APITestCase):
         cls.school_a, cls.year_a, cls.section_a, cls.student_a = make_school_with_data("alpha")
         cls.school_b, cls.year_b, cls.section_b, cls.student_b = make_school_with_data("beta")
 
-        cls.admin_a = User.objects.create_staff_user(
-            school=cls.school_a, role=Role.ADMIN, short_username="admin", password=PASSWORD
+        cls.principal_a = User.objects.create_staff_user(
+            school=cls.school_a, role=Role.PRINCIPAL, short_username="principal", password=PASSWORD
         )
         cls.teacher_a = User.objects.create_staff_user(
             school=cls.school_a,
-            role=Role.SUBJECT_TEACHER,
+            role=Role.TEACHER,
             short_username="teacher",
             password=PASSWORD,
         )
@@ -66,7 +66,7 @@ class AuthenticationTests(ApiSecurityTestCase):
 
         response = client.post(
             "/api/auth/login/",
-            {"username": self.admin_a.username, "password": PASSWORD},
+            {"username": self.principal_a.username, "password": PASSWORD},
             format="json",
             HTTP_X_CSRFTOKEN=token,
         )
@@ -81,7 +81,7 @@ class AuthenticationTests(ApiSecurityTestCase):
         client = APIClient(enforce_csrf_checks=True)
         response = client.post(
             "/api/auth/login/",
-            {"username": self.admin_a.username, "password": PASSWORD},
+            {"username": self.principal_a.username, "password": PASSWORD},
             format="json",
         )
         self.assertEqual(response.status_code, 403)
@@ -90,7 +90,7 @@ class AuthenticationTests(ApiSecurityTestCase):
         # Username enumeration: the response must not reveal which part failed.
         wrong_password = self.client.post(
             "/api/auth/login/",
-            {"username": self.admin_a.username, "password": "nope-nope-nope"},
+            {"username": self.principal_a.username, "password": "nope-nope-nope"},
             format="json",
         )
         unknown_user = self.client.post(
@@ -105,7 +105,7 @@ class AuthenticationTests(ApiSecurityTestCase):
     def test_failed_login_is_audited(self):
         self.client.post(
             "/api/auth/login/",
-            {"username": self.admin_a.username, "password": "nope-nope-nope"},
+            {"username": self.principal_a.username, "password": "nope-nope-nope"},
             format="json",
         )
         self.assertTrue(
@@ -119,7 +119,7 @@ class AuthenticationTests(ApiSecurityTestCase):
         statuses = [
             self.client.post(
                 "/api/auth/login/",
-                {"username": self.admin_a.username, "password": f"guess-{i}-xxxxx"},
+                {"username": self.principal_a.username, "password": f"guess-{i}-xxxxx"},
                 format="json",
             ).status_code
             for i in range(12)
@@ -128,7 +128,7 @@ class AuthenticationTests(ApiSecurityTestCase):
 
     def test_unsafe_requests_need_csrf_once_logged_in(self):
         client = APIClient(enforce_csrf_checks=True)
-        client.force_login(self.admin_a)
+        client.force_login(self.principal_a)
         response = client.post(
             "/api/students/",
             {"admission_number": "alpha-002", "first_name": "New"},
@@ -140,7 +140,7 @@ class AuthenticationTests(ApiSecurityTestCase):
 class TenantIsolationTests(ApiSecurityTestCase):
     def setUp(self):
         super().setUp()
-        self.client.force_authenticate(self.admin_a)
+        self.client.force_authenticate(self.principal_a)
 
     def test_list_shows_only_own_school(self):
         response = self.client.get("/api/students/")
@@ -192,23 +192,23 @@ class TenantIsolationTests(ApiSecurityTestCase):
 
 
 class AuthorisationTests(ApiSecurityTestCase):
-    def test_teacher_can_read_but_not_create_students(self):
+    def test_teacher_cannot_read_or_create_students(self):
         self.client.force_authenticate(self.teacher_a)
-        self.assertEqual(self.client.get("/api/students/").status_code, 200)
+        self.assertEqual(self.client.get("/api/students/").status_code, 403)
         response = self.client.post(
             "/api/students/", {"admission_number": "t-1", "first_name": "X"}, format="json"
         )
         self.assertEqual(response.status_code, 403)
 
-    def test_students_cannot_be_deleted_even_by_admin(self):
+    def test_students_cannot_be_deleted_even_by_the_principal(self):
         # Deleting would cascade into marks history; deactivation is the path.
-        self.client.force_authenticate(self.admin_a)
+        self.client.force_authenticate(self.principal_a)
         response = self.client.delete(f"/api/students/{self.student_a.pk}/")
         self.assertEqual(response.status_code, 405)
         self.assertTrue(Student.objects.filter(pk=self.student_a.pk).exists())
 
     def test_duplicate_record_returns_400_not_500(self):
-        self.client.force_authenticate(self.admin_a)
+        self.client.force_authenticate(self.principal_a)
         response = self.client.post(
             "/api/students/",
             {"admission_number": self.student_a.admission_number, "first_name": "Dup"},

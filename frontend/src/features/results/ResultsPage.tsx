@@ -31,8 +31,7 @@ export function ResultsPage() {
   const sections = useSections()
   // Kept in the URL so returning from a printed sheet keeps the same section.
   const [params, setParams] = useSearchParams()
-  // A class teacher opens on their own section.
-  const section = params.get('section') ?? String(user.class_sections[0]?.id ?? '')
+  const section = params.get('section') ?? ''
   const setSection = (value: string) => setParams(value ? { section: value } : {}, { replace: true })
   const [notice, setNotice] = useState<string | null>(null)
 
@@ -61,7 +60,7 @@ export function ResultsPage() {
   })
 
   const counts = results.data?.counts ?? {}
-  const canCompute = user.role === 'admin' || user.role === 'principal'
+  const canCompute = user.role === 'principal'
   const canPublish = user.role === 'principal'
   const printQuery = `term=${termId}&section=${section}`
 

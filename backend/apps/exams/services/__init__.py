@@ -53,9 +53,7 @@ class ExamLocked(Exception):
 def can_edit_exam(user, exam):
     if user.school_id != exam.school_id:
         return False
-    if user.role in (Role.ADMIN, Role.PRINCIPAL):
-        return True
-    if user.role == Role.CLASS_TEACHER and exam.section.class_teacher_id == user.id:
+    if user.role == Role.PRINCIPAL:
         return True
     return TeacherAssignment.objects.filter(
         school=exam.school,

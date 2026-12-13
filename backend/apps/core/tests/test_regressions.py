@@ -27,7 +27,7 @@ class RegressionTests(APITestCase):
         cls.level = ClassLevel.objects.create(school=cls.school, number=7)
         cls.section = Section.objects.create(school=cls.school, class_level=cls.level, name="A")
         cls.admin = User.objects.create_staff_user(
-            school=cls.school, role=Role.ADMIN, short_username="admin", password="x-12345678ab"
+            school=cls.school, role=Role.PRINCIPAL, short_username="admin", password="x-12345678ab"
         )
 
     def enrol(self, admission, year, status=Enrolment.Status.ACTIVE, roll=1):
@@ -100,7 +100,7 @@ class RegressionTests(APITestCase):
         # Bug: slugify("राम") is "", which produced the username "alpha.".
         with self.assertRaises(ValueError):
             User.objects.create_staff_user(
-                school=self.school, role=Role.SUBJECT_TEACHER,
+                school=self.school, role=Role.TEACHER,
                 short_username="राम", password="x-12345678ab",
             )
 

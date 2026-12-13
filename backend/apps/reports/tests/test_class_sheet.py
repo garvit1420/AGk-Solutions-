@@ -1,4 +1,4 @@
-"""The class teacher's view: every subject's marks side by side, draft report cards, remarks."""
+"""The section sheet: every subject's marks side by side, draft report cards, remarks."""
 
 from django.test import override_settings
 
@@ -35,13 +35,11 @@ class ClassSheetTests(APITestCase):
         )
         level = ClassLevel.objects.create(school=s, number=7)
         make = User.objects.create_staff_user
-        cls.ct_a = make(school=s, role=Role.CLASS_TEACHER, short_username="cta", password=PASSWORD, first_name="Meena", last_name="Joshi")
-        cls.ct_b = make(school=s, role=Role.CLASS_TEACHER, short_username="ctb", password=PASSWORD)
         cls.principal = make(school=s, role=Role.PRINCIPAL, short_username="principal", password=PASSWORD)
-        cls.maths_teacher = make(school=s, role=Role.SUBJECT_TEACHER, short_username="maths", password=PASSWORD, first_name="Ramesh", last_name="Bhati")
-        cls.parent = make(school=s, role=Role.PARENT, short_username="p1", password=PASSWORD)
-        cls.sec_a = Section.objects.create(school=s, class_level=level, name="A", class_teacher=cls.ct_a)
-        cls.sec_b = Section.objects.create(school=s, class_level=level, name="B", class_teacher=cls.ct_b)
+        cls.maths_teacher = make(school=s, role=Role.TEACHER, short_username="maths", password=PASSWORD, first_name="Ramesh", last_name="Bhati")
+        cls.student_user = make(school=s, role=Role.STUDENT, short_username="s1", password=PASSWORD)
+        cls.sec_a = Section.objects.create(school=s, class_level=level, name="A")
+        cls.sec_b = Section.objects.create(school=s, class_level=level, name="B")
 
         scale = GradeScale.objects.create(school=s, name="G", is_default=True)
         for grade, lo, hi, ok in (("A", 80, 100, True), ("B", 50, 79, True), ("E", 0, 49, False)):
@@ -92,9 +90,9 @@ class ClassSheetTests(APITestCase):
 
     # --- the side-by-side sheet ------------------------------------------------
 
-    def test_class_teacher_sees_every_subject_for_every_student(self):
+    def test_principal_sees_every_subject_for_every_student(self):
         self.fill(self.sec_a, self.kids_a)
-        data = self.sheet(self.ct_a).json()
+        data = self.sheet(self.principal).json()
         self.assertEqual(data["section"]["label"], str(self.sec_a))
         self.assertEqual([s["name"] for s in data["subjects"]], ["Maths", "English"])
         self.assertEqual([s["name"] for s in data["students"]], ["Asha Test", "Bhanu Test", "Chetan Test"])
@@ -109,7 +107,7 @@ class ClassSheetTests(APITestCase):
             self.mark(self.sec_a, self.maths, self.pt, e, 10)
             self.mark(self.sec_a, self.maths, self.hy, e, 50)
         self.mark(self.sec_a, self.english, self.pt, self.kids_a[0], 9)  # only one component, one child
-        subjects = {s["name"]: s for s in self.sheet(self.ct_a).json()["subjects"]}
+        subjects = {s["name"]: s for s in self.sheet(self.principal).json()["subjects"]}
         self.assertEqual((subjects["Maths"]["teacher"], subjects["Maths"]["students_complete"], subjects["Maths"]["students_total"]),
                          ("Ramesh Bhati", 3, 3))
         self.assertEqual((subjects["English"]["teacher"], subjects["English"]["students_complete"]), (None, 0))
@@ -119,32 +117,28 @@ class ClassSheetTests(APITestCase):
         self.mark(self.sec_a, self.maths, self.pt, e1, 12)  # half in
         self.mark(self.sec_a, self.maths, self.pt, e2, absent=True)
         self.mark(self.sec_a, self.maths, self.hy, e2, absent=True)
-        cells = [s["cells"][str(self.maths.pk)] for s in self.sheet(self.ct_a).json()["students"]]
+        cells = [s["cells"][str(self.maths.pk)] for s in self.sheet(self.principal).json()["students"]]
         self.assertEqual((cells[0]["obtained"], cells[0]["complete"], cells[0]["absent"]), ("12.00", False, False))
         self.assertEqual((cells[1]["complete"], cells[1]["absent"]), (True, True))
         self.assertEqual((cells[2]["obtained"], cells[2]["complete"]), (None, False))
 
     def test_only_the_students_of_that_section_appear(self):
-        names = [s["name"] for s in self.sheet(self.ct_a).json()["students"]]
+        names = [s["name"] for s in self.sheet(self.principal).json()["students"]]
         self.assertNotIn("Dev Other", names)
 
-    def test_class_teacher_defaults_to_their_own_section_and_cannot_open_anothers(self):
-        self.assertEqual(self.sheet(self.ct_b).json()["section"]["id"], self.sec_b.pk)
-        self.assertEqual([s["id"] for s in self.sheet(self.ct_a).json()["sections"]], [self.sec_a.pk])
-        self.assertEqual(self.sheet(self.ct_b, section=self.sec_a.pk).status_code, 403)
-        self.assertEqual(self.sheet(self.ct_a, section="abc").status_code, 403)
 
     def test_principal_may_open_any_section(self):
         self.assertEqual(self.sheet(self.principal, section=self.sec_b.pk).status_code, 200)
         self.assertEqual(len(self.sheet(self.principal).json()["sections"]), 2)
 
+    def test_an_unknown_section_is_refused(self):
+        self.assertEqual(self.sheet(self.principal, section=99999).status_code, 403)
+        self.assertEqual(self.sheet(self.principal, section="abc").status_code, 403)
+
     def test_other_roles_are_refused(self):
-        for user in (self.maths_teacher, self.parent):
+        for user in (self.maths_teacher, self.student_user):
             self.assertEqual(self.sheet(user).status_code, 403, user.role)
 
-    def test_a_class_teacher_with_no_section_is_told_so(self):
-        spare = User.objects.create_staff_user(school=self.school, role=Role.CLASS_TEACHER, short_username="spare", password=PASSWORD)
-        self.assertEqual(self.sheet(spare).status_code, 403)
 
     # --- making the report cards -----------------------------------------------
 
@@ -152,39 +146,35 @@ class ClassSheetTests(APITestCase):
         self.client.force_authenticate(user)
         return self.client.post("/api/class/compute/", {"term": self.term.pk, "section": section.pk}, format="json")
 
-    def test_class_teacher_makes_report_cards_for_their_section_only(self):
+    def test_making_report_cards_covers_that_section_only(self):
         self.fill(self.sec_a, self.kids_a)
         self.fill(self.sec_b, self.kids_b)
-        response = self.compute(self.ct_a, self.sec_a)
+        response = self.compute(self.principal, self.sec_a)
         self.assertEqual((response.status_code, response.json()["computed"]), (200, 3))
         self.assertEqual(TermResult.objects.filter(enrolment__section=self.sec_a).count(), 3)
         self.assertFalse(TermResult.objects.filter(enrolment__section=self.sec_b).exists())
-        data = self.sheet(self.ct_a).json()
+        data = self.sheet(self.principal).json()
         result = data["students"][0]["result"]
         self.assertEqual((result["status"], result["total_obtained"], result["percent"], result["grade"]),
                          ("draft", "135.00", "67.50", "B"))
         self.assertEqual(data["results_made"], 3)
 
-    def test_a_class_teacher_cannot_make_another_sections_report_cards(self):
-        self.fill(self.sec_a, self.kids_a)
-        self.assertEqual(self.compute(self.ct_b, self.sec_a).status_code, 403)
-        self.assertFalse(TermResult.objects.exists())
 
-    def test_subject_teachers_cannot_make_report_cards(self):
+    def test_teachers_cannot_make_report_cards(self):
         self.assertEqual(self.compute(self.maths_teacher, self.sec_a).status_code, 403)
 
     def test_making_them_again_picks_up_late_marks_and_leaves_published_cards_alone(self):
         self.fill(self.sec_a, self.kids_a[:2])
-        self.compute(self.ct_a, self.sec_a)
+        self.compute(self.principal, self.sec_a)
         TermResult.objects.filter(enrolment=self.kids_a[0]).update(status=TermResult.Status.PUBLISHED, percent=99)
         self.fill(self.sec_a, self.kids_a[2:])
-        self.compute(self.ct_a, self.sec_a)
+        self.compute(self.principal, self.sec_a)
         self.assertEqual(TermResult.objects.get(enrolment=self.kids_a[0]).percent, 99)
         self.assertEqual(TermResult.objects.get(enrolment=self.kids_a[2]).outcome, TermResult.Outcome.PASS)
 
     def test_incomplete_marks_show_as_incomplete_not_as_a_fail(self):
         self.mark(self.sec_a, self.maths, self.pt, self.kids_a[0], 10)
-        self.compute(self.ct_a, self.sec_a)
+        self.compute(self.principal, self.sec_a)
         self.assertEqual(TermResult.objects.get(enrolment=self.kids_a[0]).outcome, TermResult.Outcome.INCOMPLETE)
 
     def test_principals_whole_school_compute_is_unchanged(self):
@@ -202,12 +192,12 @@ class ClassSheetTests(APITestCase):
 
     def make_results(self):
         self.fill(self.sec_a, self.kids_a)
-        self.compute(self.ct_a, self.sec_a)
+        self.compute(self.principal, self.sec_a)
         return TermResult.objects.get(enrolment=self.kids_a[0])
 
-    def test_class_teacher_writes_a_remark_that_reaches_the_report_card(self):
+    def test_principal_writes_a_remark_that_reaches_the_report_card(self):
         result = self.make_results()
-        r = self.remark(self.ct_a, result, "  Very hard working.  ")
+        r = self.remark(self.principal, result, "  Very hard working.  ")
         self.assertEqual((r.status_code, r.json()["remark"]), (200, "Very hard working."))
         self.client.force_authenticate(self.principal)
         card = self.client.get(f"/api/results/{result.pk}/report-card/").json()
@@ -216,39 +206,34 @@ class ClassSheetTests(APITestCase):
 
     def test_a_remark_survives_making_the_report_cards_again(self):
         result = self.make_results()
-        self.remark(self.ct_a, result, "Keep it up.")
-        self.compute(self.ct_a, self.sec_a)
+        self.remark(self.principal, result, "Keep it up.")
+        self.compute(self.principal, self.sec_a)
         self.assertEqual(TermResult.objects.get(enrolment=self.kids_a[0]).class_teacher_remark, "Keep it up.")
 
     def test_a_published_report_cards_remark_cannot_change(self):
         result = self.make_results()
-        self.remark(self.ct_a, result, "Original.")
+        self.remark(self.principal, result, "Original.")
         TermResult.objects.filter(pk=result.pk).update(status=TermResult.Status.PUBLISHED)
-        r = self.remark(self.ct_a, result, "Edited later.")
+        r = self.remark(self.principal, result, "Edited later.")
         self.assertEqual(r.status_code, 409)
         self.assertEqual(TermResult.objects.get(pk=result.pk).class_teacher_remark, "Original.")
 
-    def test_another_class_teacher_cannot_write_the_remark(self):
-        result = self.make_results()
-        self.assertEqual(self.remark(self.ct_b, result, "Hello").status_code, 403)
-        self.assertEqual(self.remark(self.maths_teacher, result, "Hello").status_code, 403)
-        self.assertEqual(TermResult.objects.get(pk=result.pk).class_teacher_remark, "")
 
     def test_remark_length_and_unknown_results_are_checked(self):
         result = self.make_results()
-        self.assertEqual(self.remark(self.ct_a, result, "x" * 301).status_code, 400)
-        self.client.force_authenticate(self.ct_a)
+        self.assertEqual(self.remark(self.principal, result, "x" * 301).status_code, 400)
+        self.client.force_authenticate(self.principal)
         self.assertEqual(self.client.post("/api/class/remark/99999/", {"remark": "hi"}, format="json").status_code, 404)
 
     def test_a_remark_can_be_cleared(self):
         result = self.make_results()
-        self.remark(self.ct_a, result, "Hello")
-        self.assertEqual(self.remark(self.ct_a, result, "").status_code, 200)
+        self.remark(self.principal, result, "Hello")
+        self.assertEqual(self.remark(self.principal, result, "").status_code, 200)
         self.assertEqual(TermResult.objects.get(pk=result.pk).class_teacher_remark, "")
 
-    def test_class_teacher_can_record_and_update_attendance(self):
+    def test_principal_can_record_and_update_attendance(self):
         enrolment = self.kids_a[0]
-        self.client.force_authenticate(self.ct_a)
+        self.client.force_authenticate(self.principal)
         r = self.client.post(
             f"/api/class/attendance/{enrolment.pk}/",
             {"month": 11, "year": 2026, "working_days": 24, "days_present": 22},
@@ -266,16 +251,16 @@ class ClassSheetTests(APITestCase):
         self.assertEqual(r2.status_code, 200)
         self.assertEqual(r2.json()["days_present"], 23)
 
-    def test_attendance_rejects_invalid_days_and_wrong_section(self):
+    def test_attendance_rejects_invalid_days_and_other_roles(self):
         enrolment = self.kids_a[0]
-        self.client.force_authenticate(self.ct_a)
+        self.client.force_authenticate(self.principal)
         r = self.client.post(
             f"/api/class/attendance/{enrolment.pk}/",
             {"month": 11, "year": 2026, "working_days": 20, "days_present": 25},
             format="json",
         )
         self.assertEqual(r.status_code, 400)
-        self.client.force_authenticate(self.ct_b)
+        self.client.force_authenticate(self.maths_teacher)
         r_forbidden = self.client.post(
             f"/api/class/attendance/{enrolment.pk}/",
             {"month": 11, "year": 2026, "working_days": 20, "days_present": 18},

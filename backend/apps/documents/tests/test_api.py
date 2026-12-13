@@ -49,8 +49,7 @@ class StudioApiTests(APITestCase):
         cls.school = School.objects.create(name="Alpha", code="alpha")
         cls.other_school = School.objects.create(name="Beta", code="beta")
         cls.principal = User.objects.create_staff_user(school=cls.school, role=Role.PRINCIPAL, short_username="p", password=PASSWORD)
-        cls.teacher = User.objects.create_staff_user(school=cls.school, role=Role.CLASS_TEACHER, short_username="ct", password=PASSWORD)
-        cls.accountant = User.objects.create_staff_user(school=cls.school, role=Role.ACCOUNTANT, short_username="a", password=PASSWORD)
+        cls.teacher = User.objects.create_staff_user(school=cls.school, role=Role.TEACHER, short_username="ct", password=PASSWORD)
         cls.outsider = User.objects.create_staff_user(school=cls.other_school, role=Role.PRINCIPAL, short_username="p", password=PASSWORD)
 
     @classmethod
@@ -315,30 +314,10 @@ class StudioApiTests(APITestCase):
         self.assertEqual(self.client.get(f"/api/documents/projects/{pid}/").status_code, 404)
         self.assertEqual(self.client.get(f"/api/documents/sources/{s}/").status_code, 404)
         self.assertEqual(self.client.get("/api/documents/projects/").json(), [])
-        self.client.force_authenticate(self.accountant)
+        self.client.force_authenticate(self.teacher)
         self.assertEqual(self.client.get("/api/documents/projects/").status_code, 403)
-        self.client.force_authenticate(self.teacher)
-        self.assertEqual(self.client.get(f"/api/documents/projects/{pid}/").status_code, 404)
+        self.assertEqual(self.client.get(f"/api/documents/projects/{pid}/").status_code, 403)
 
-    def test_school_records_as_a_source_respect_class_teacher_scope(self):
-        year = AcademicYear.objects.create(school=self.school, name="2026-27", start_date="2026-04-01",
-                                           end_date="2027-03-31", is_current=True)
-        level = ClassLevel.objects.create(school=self.school, number=5)
-        mine = Section.objects.create(school=self.school, class_level=level, name="A", class_teacher=self.teacher)
-        other = Section.objects.create(school=self.school, class_level=level, name="B")
-        for i, section in enumerate((mine, other), start=1):
-            student = Student.objects.create(school=self.school, admission_number=f"S{i}", first_name=f"Kid{i}")
-            Enrolment.objects.create(school=self.school, student=student, academic_year=year, section=section, roll_number=i)
-        self.client.force_authenticate(self.teacher)
-        project = self.create()
-        response = self.client.post(f"/api/documents/projects/{project['id']}/sources/", {"dataset": "students"}, format="json")
-        self.assertEqual(response.status_code, 201, response.content)
-        self.assertEqual(response.json()["source"]["record_count"], 1)
-        response = self.client.post(f"/api/documents/projects/{project['id']}/sources/",
-                                    {"dataset": "students", "params": {"section": other.pk}}, format="json")
-        self.assertEqual(response.status_code, 400)
-        self.assertEqual(DataSource.objects.filter(project_id=project["id"]).count(), 1)
-        self.assertEqual(DocumentProject.objects.get(pk=project["id"]).primary_source.kind, "school")
 
     def test_template_css_cannot_load_external_resources(self):
         project = self.create()
@@ -402,4 +381,3 @@ def make_docx():
         z.writestr("word/_rels/document.xml.rels", rels)
         z.writestr("word/media/logo.png", png("navy", (60, 60)))
     return buffer.getvalue()
-

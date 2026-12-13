@@ -7,7 +7,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
 import { SuccessAlert } from '@/components/common'
 import { UploadBox } from '@/components/UploadBox'
-import { ParentLoginsPanel, StudentLoginsPanel } from './ParentLoginsPanel'
+import { StudentLoginsPanel } from './StudentLoginsPanel'
 import { Button } from '@/components/ui/button'
 import { buttonVariants } from '@/components/ui/button-variants'
 import { Card, CardContent } from '@/components/ui/card'
@@ -28,28 +28,24 @@ import { ApiError, apiFetch } from '@/lib/api'
 import type { UploadResponse } from '@/types/api'
 
 const PAGE_SIZE = 50
-// Same roles the server allows to add students (principal and school admin).
-const ONBOARDING_ROLES = new Set(['principal', 'admin'])
-
 export function StudentsPage() {
   const user = useCurrentUser()
   const term = user.term_label
   const queryClient = useQueryClient()
-  const canAdd = ONBOARDING_ROLES.has(user.role)
-  // Teachers see only their own classes' students, and not the guardians' phone numbers.
-  const isTeacher = user.role === 'class_teacher' || user.role === 'subject_teacher'
-  const columns = isTeacher ? 5 : 6
+  // Only the principal may add students.
+  const canAdd = user.role === 'principal'
+  const columns = 6
   const [notice, setNotice] = useState<string | null>(null)
   const [searchInput, setSearchInput] = useState('')
   const [page, setPage] = useState(1)
   const search = useDebouncedValue(searchInput.trim())
 
-  // One class at a time. A class teacher opens on their own class; everyone else on the first.
+  // One class at a time, opening on the first.
   const classes = useStudentClasses()
   const [params, setParams] = useSearchParams()
   const picked = params.get('section')
-  const fallback = classes.data?.find((c) => c.mine) ?? classes.data?.[0]
-  const section = picked === 'all' && !isTeacher ? '' : picked && picked !== 'all' ? picked : String(fallback?.id ?? '')
+  const fallback = classes.data?.[0]
+  const section = picked === 'all' ? '' : picked && picked !== 'all' ? picked : String(fallback?.id ?? '')
   const classLabel = new Map((classes.data ?? []).map((c) => [c.id, c.label]))
   const chosenClass = classes.data?.find((c) => String(c.id) === section)
   const students = useStudents({ search, page, section, enabled: classes.isSuccess })
@@ -93,17 +89,15 @@ export function StudentsPage() {
 
       {classes.data && classes.data.length > 0 && (
         <div className="flex flex-wrap gap-2" role="tablist" aria-label={term}>
-          {!isTeacher && (
-            <Button
-              role="tab"
-              aria-selected={section === ''}
-              size="sm"
-              variant={section === '' ? 'default' : 'outline'}
-              onClick={() => pickClass('all')}
-            >
-              All {term}s
-            </Button>
-          )}
+          <Button
+            role="tab"
+            aria-selected={section === ''}
+            size="sm"
+            variant={section === '' ? 'default' : 'outline'}
+            onClick={() => pickClass('all')}
+          >
+            All {term}s
+          </Button>
           {classes.data.map((c) => (
             <Button
               key={c.id}
@@ -168,7 +162,6 @@ export function StudentsPage() {
         </Card>
       )}
       {notice && <SuccessAlert>{notice}</SuccessAlert>}
-      {canAdd && <ParentLoginsPanel />}
       {canAdd && <StudentLoginsPanel />}
 
       {students.isError && (
@@ -190,7 +183,7 @@ export function StudentsPage() {
                 <TableHead>Admission No.</TableHead>
                 <TableHead>Name</TableHead>
                 <TableHead className="hidden md:table-cell">Guardian</TableHead>
-                {!isTeacher && <TableHead className="hidden md:table-cell">Phone</TableHead>}
+                <TableHead className="hidden md:table-cell">Phone</TableHead>
                 <TableHead className="pr-4 text-right">Status</TableHead>
               </TableRow>
             </TableHeader>
@@ -227,11 +220,9 @@ export function StudentsPage() {
                   <TableCell className="hidden md:table-cell">
                     {student.guardian_name || '—'}
                   </TableCell>
-                  {!isTeacher && (
-                    <TableCell className="hidden tabular-nums md:table-cell">
+                  <TableCell className="hidden tabular-nums md:table-cell">
                       {student.guardian_phone || '—'}
                     </TableCell>
-                  )}
                   <TableCell className="pr-4 text-right">
                     <Badge variant={student.is_active ? 'secondary' : 'outline'}>
                       {student.is_active ? 'Active' : 'Left'}

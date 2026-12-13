@@ -29,21 +29,20 @@ import type {
   ValidationSummary,
 } from '@/types/api'
 
-const RESOLVER_ROLES = new Set(['class_teacher', 'admin', 'principal'])
 const PAGE_SIZE = 50
 
 export function ValidationPage() {
   const user = useCurrentUser()
   const { termId, term } = useTerm()
   const queryClient = useQueryClient()
-  const canResolve = RESOLVER_ROLES.has(user.role)
+  const canResolve = user.role === 'principal'
   const [notice, setNotice] = useState<string | null>(null)
   const [filters, setFilters] = useState({
     status: 'open',
     severity: '',
     rule: '',
     section: '',
-    mine: user.role === 'subject_teacher',
+    mine: false,
   })
   const [page, setPage] = useState(1)
 
@@ -249,7 +248,7 @@ export function ValidationPage() {
             key={`${d.id}:${d.status}`}
             finding={d}
             canResolve={canResolve}
-            canDismissBlocker={user.role === 'admin' || user.role === 'principal'}
+            canDismissBlocker={user.role === 'principal'}
             onClosed={(message) => {
               setNotice(message)
               refreshAll()
@@ -374,13 +373,10 @@ function FilterSelect({
 
 function SectionFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   const sections = useSections()
-  const user = useCurrentUser()
-  // A class teacher's screen is their own class; the server enforces it too.
-  const own = new Set(user.class_sections.map((c) => c.id))
-  const options = (sections.data?.results ?? []).filter((s) => user.role !== 'class_teacher' || own.has(s.id))
+  const options = sections.data?.results ?? []
   return (
     <FilterSelect label="Section" value={value} onChange={onChange}>
-      {user.role !== 'class_teacher' && <option value="">All sections</option>}
+      <option value="">All sections</option>
       {options.map((s) => (
         <option key={s.id} value={s.id}>
           {s.class_name} - {s.name}

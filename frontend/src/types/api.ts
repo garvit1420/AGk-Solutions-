@@ -1,14 +1,6 @@
 // Shapes returned by the Django API. Keys mirror the server's snake_case.
 
-export type Role =
-  | 'principal'
-  | 'admin'
-  | 'accountant'
-  | 'class_teacher'
-  | 'subject_teacher'
-  | 'parent'
-  | 'student'
-  | 'teacher'
+export type Role = 'principal' | 'teacher' | 'student'
 
 export interface SchoolSummary {
   id: number
@@ -25,8 +17,6 @@ export interface SessionUser {
   role_label: string
   must_change_password: boolean
   is_superuser: boolean
-  /** The section(s) a class teacher is in charge of. Empty for everyone else. */
-  class_sections: { id: number; label: string }[]
   school: SchoolSummary | null
   /** Parts of the old school product that are switched off for the college. */
   features: { fees: boolean; attendance: boolean }
@@ -559,7 +549,7 @@ export interface ParentOverview {
   children: ParentChild[]
 }
 
-export interface ParentLoginSummary {
+export interface StudentLoginSummary {
   students: number
   linked: number
   waiting_for_login: number
@@ -567,19 +557,19 @@ export interface ParentLoginSummary {
   per_run: number
 }
 
-export interface ParentLogin {
+export interface StudentLogin {
   username: string
-  /** Shown once, at creation. Null for a login that already existed. */
-  password: string | null
+  /** Shown once, at creation. */
+  password: string
   guardian: string
   phone: string
   children: string[]
   is_new: boolean
 }
 
-export interface ParentLoginResult extends ParentLoginSummary {
+export interface StudentLoginResult extends StudentLoginSummary {
   created: number
-  logins: ParentLogin[]
+  logins: StudentLogin[]
 }
 
 export interface TeachingSubject {
@@ -588,7 +578,6 @@ export interface TeachingSubject {
   code: string
   assignment_id: number | null
   teacher: string | null
-  mine: boolean
   has_marks: boolean
   can_release: boolean
 }
@@ -602,7 +591,6 @@ export interface TeachingSection {
 
 export interface TeachingOverview {
   academic_year: string
-  can_choose: boolean
   sections: TeachingSection[]
 }
 

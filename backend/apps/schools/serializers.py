@@ -3,7 +3,6 @@ from rest_framework import serializers
 from apps.api.serializers import TenantScopedSerializer
 
 from .models import AcademicYear, ClassLevel, Enrolment, Section, Student
-from .visibility import is_teacher
 
 
 class AcademicYearSerializer(TenantScopedSerializer):
@@ -67,15 +66,6 @@ class StudentSerializer(TenantScopedSerializer):
             "roll_number",
             "section",
         ]
-
-    def to_representation(self, instance):
-        data = super().to_representation(instance)
-        request = self.context.get("request")
-        if request is not None and is_teacher(request.user):
-            # Teachers see who the guardian is, never how to reach them from this list.
-            data.pop("guardian_phone", None)
-            data.pop("guardian_email", None)
-        return data
 
 
 class EnrolmentSerializer(TenantScopedSerializer):

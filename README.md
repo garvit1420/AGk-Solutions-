@@ -34,9 +34,6 @@ The student Feedback page has a chat assistant. It sends the configured provider
 | Exam-cell teacher | All queries, answer sheet approvals and student photos (set `is_exam_cell` in `/admin/`) |
 | Student | Own results, fees, queries, feedback, profile and marksheet. Students cannot change their password |
 | Principal | Everything in the office screens, including publishing |
-| College Admin | Setup, students and office screens |
-| Class Coordinator, Subject Teacher | Office screens limited to their own section or subjects |
-| Accountant, Parent | Fees; only useful with `FEATURE_FEES=True` |
 | Django superuser | `/admin/` and `/api/settings/` |
 
 ## 3. Technology

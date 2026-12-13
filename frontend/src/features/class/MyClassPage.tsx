@@ -43,7 +43,7 @@ function resultBadge(r: ClassSheetResult) {
 }
 
 /**
- * The class teacher's page: every subject's marks for their section side by
+ * Section grade cards: every subject's marks for a section side by
  * side, draft report cards for the class, and a remark for each child.
  */
 export function MyClassPage() {
@@ -77,7 +77,7 @@ export function MyClassPage() {
     <div className="grid gap-4">
       <PageHeader
         title={data ? `My section · ${data.section.label}` : 'My section'}
-        description={`${term.name}: what each subject teacher has entered for your section. Make the grade cards when the marks are in, add a remark for each student, then the principal publishes them.`}
+        description={`${term.name}: what each teacher has entered for this section. Make the grade cards when the marks are in, add a remark for each student, then publish them.`}
         actions={
           data && (
             <Button disabled={make.isPending || data.students.length === 0} onClick={() => make.mutate(data.section.id)}>

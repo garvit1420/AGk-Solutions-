@@ -60,7 +60,7 @@ export function PaymentFeed({ limit = 8 }: { limit?: number }) {
         {feed.isPending && <Skeleton className="h-24 w-full" />}
         {data && data.results.length === 0 && (
           <p className="py-6 text-center text-sm text-muted-foreground">
-            No payments recorded yet. When a parent pays through the portal it appears here within seconds.
+            No payments recorded yet. When a student pays through the portal it appears here within seconds.
           </p>
         )}
         {data && data.results.length > 0 && (

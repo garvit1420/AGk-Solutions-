@@ -33,8 +33,7 @@ class StudentUploadTests(APITestCase):
             school=s, name="2026-27", start_date="2026-04-01", end_date="2027-03-31", is_current=True
         )
         cls.principal = User.objects.create_staff_user(school=s, role=Role.PRINCIPAL, short_username="p", password=PASSWORD)
-        cls.teacher = User.objects.create_staff_user(school=s, role=Role.SUBJECT_TEACHER, short_username="t", password=PASSWORD)
-        cls.accountant = User.objects.create_staff_user(school=s, role=Role.ACCOUNTANT, short_username="a", password=PASSWORD)
+        cls.teacher = User.objects.create_staff_user(school=s, role=Role.TEACHER, short_username="t", password=PASSWORD)
 
     def setUp(self):
         cache.clear()  # resets the upload throttle between tests
@@ -146,8 +145,8 @@ class StudentUploadTests(APITestCase):
         self.assertEqual(response.status_code, 409)
         self.assertIn("academic year", response.json()["detail"])
 
-    def test_only_principal_and_admin_may_upload_or_download_the_template(self):
-        for user in (self.teacher, self.accountant):
+    def test_only_the_principal_may_upload_or_download_the_template(self):
+        for user in (self.teacher,):
             self.assertEqual(self.upload(self.sheet([row("1", "A")]), user=user).status_code, 403)
             self.client.force_authenticate(user)
             self.assertEqual(self.client.get("/api/students/template/").status_code, 403)
