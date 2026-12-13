@@ -17,3 +17,81 @@
     @apply font-sans;
     }
 }
+/* --- Document studio canvas ------------------------------------------------
+   Element overlays live inside the zoomed page, so outline widths and chip
+   sizes are divided by --zoom to stay constant on screen. */
+.studio-el {
+  cursor: move;
+  touch-action: none;
+}
+.studio-el:hover {
+  outline: calc(1px / var(--zoom)) dashed rgb(99 102 241 / 0.7);
+}
+.studio-markers .studio-el[data-state='bound'] {
+  background: rgb(139 92 246 / 0.07);
+  box-shadow: inset 0 0 0 calc(1px / var(--zoom)) rgb(139 92 246 / 0.35);
+}
+.studio-markers .studio-el[data-state='unbound'] {
+  background: rgb(245 158 11 / 0.1);
+  box-shadow: inset 0 0 0 calc(1px / var(--zoom)) rgb(245 158 11 / 0.75);
+}
+.studio-el[data-selected] {
+  outline: calc(1.5px / var(--zoom)) solid #6366f1;
+}
+.studio-el[data-drop] {
+  outline: calc(2px / var(--zoom)) solid #8b5cf6;
+  background: rgb(139 92 246 / 0.15);
+}
+.studio-chip {
+  display: none;
+  position: absolute;
+  left: 0;
+  bottom: 100%;
+  margin-bottom: calc(2px / var(--zoom));
+  max-width: max(100%, calc(220px / var(--zoom)));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  border-radius: calc(4px / var(--zoom));
+  padding: calc(1px / var(--zoom)) calc(5px / var(--zoom));
+  color: white;
+  font: 500 calc(10px / var(--zoom)) / 1.4 'Geist Variable', sans-serif;
+  pointer-events: none;
+  z-index: 5;
+}
+/* Chips name the connected field; they appear on hover and on the selection only. */
+.studio-el:hover > .studio-chip,
+.studio-el[data-selected] > .studio-chip {
+  display: block;
+}
+.studio-chip[data-inside] {
+  bottom: auto;
+  top: 0;
+  margin: 0;
+}
+.studio-handle {
+  position: absolute;
+  width: calc(9px / var(--zoom));
+  height: calc(9px / var(--zoom));
+  margin: calc(-4.5px / var(--zoom));
+  background: white;
+  border: calc(1.5px / var(--zoom)) solid #6366f1;
+  border-radius: calc(2px / var(--zoom));
+  z-index: 6;
+}
+.studio-handle[data-h='nw'] { left: 0; top: 0; cursor: nwse-resize; }
+.studio-handle[data-h='n'] { left: 50%; top: 0; cursor: ns-resize; }
+.studio-handle[data-h='ne'] { left: 100%; top: 0; cursor: nesw-resize; }
+.studio-handle[data-h='e'] { left: 100%; top: 50%; cursor: ew-resize; }
+.studio-handle[data-h='se'] { left: 100%; top: 100%; cursor: nwse-resize; }
+.studio-handle[data-h='s'] { left: 50%; top: 100%; cursor: ns-resize; }
+.studio-handle[data-h='sw'] { left: 0; top: 100%; cursor: nesw-resize; }
+.studio-handle[data-h='w'] { left: 0; top: 50%; cursor: ew-resize; }
+.studio-detected {
+  border: calc(1px / var(--zoom)) dashed rgb(14 165 233 / 0.8);
+  background: rgb(14 165 233 / 0.08);
+  cursor: pointer;
+}
+.studio-detected:hover {
+  background: rgb(14 165 233 / 0.22);
+}

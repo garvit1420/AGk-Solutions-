@@ -45,6 +45,7 @@ LOCAL_APPS = [
     "apps.reports",
     "apps.audit",
     "apps.analysis",
+    "apps.documents",
 ]
 
 INSTALLED_APPS = DJANGO_APPS + THIRD_PARTY_APPS + LOCAL_APPS
@@ -215,6 +216,8 @@ REST_FRAMEWORK = {
         "login": "10/min",
         "uploads": "30/hour",
         "payments": "20/hour",
+        # The document studio uploads many small files (sources, photos, logos).
+        "document_uploads": "300/hour",
     },
     "UNAUTHENTICATED_USER": "django.contrib.auth.models.AnonymousUser",
     "EXCEPTION_HANDLER": "apps.api.exceptions.exception_handler",
@@ -268,6 +271,15 @@ FILE_UPLOAD_MAX_MEMORY_SIZE = MAX_UPLOAD_SIZE_BYTES
 DATA_UPLOAD_MAX_NUMBER_FIELDS = 5000
 
 
+# --- Document studio ------------------------------------------------------
+# Discrepancy reviewers for generated documents, as dotted paths to classes
+# implementing apps.documents.engine.review.DiscrepancyReviewer. Empty until
+# the document discrepancy engine is integrated; drafts then say plainly that
+# they have not been verified for discrepancies.
+
+DOCUMENT_DISCREPANCY_REVIEWERS = env.list("DOCUMENT_DISCREPANCY_REVIEWERS", default=[])
+
+
 # --- Logging --------------------------------------------------------------
 
 LOGGING = {
@@ -289,5 +301,8 @@ LOGGING = {
     "loggers": {
         "django.security": {"handlers": ["console"], "level": "WARNING", "propagate": False},
         "apps": {"handlers": ["console"], "level": "INFO", "propagate": False},
+        # Image and PDF libraries log every chunk they decode at DEBUG level.
+        "PIL": {"level": "WARNING"},
+        "pypdfium2": {"level": "WARNING"},
     },
 }

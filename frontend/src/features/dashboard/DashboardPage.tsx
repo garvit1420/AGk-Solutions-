@@ -20,6 +20,7 @@ import { ErrorAlert, SeverityBadge } from '@/components/common'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useCurrentUser } from '@/features/auth/currentUser'
+import { BuildToday, STUDIO_ROLES } from '@/features/documents/home/BuildToday'
 import { PaymentFeed } from '@/features/fees/PaymentFeed'
 import { useStudentClasses } from '@/features/school/queries'
 import { useTerm } from '@/features/term/termContext'
@@ -56,16 +57,27 @@ export function DashboardPage() {
   const showFees = user.features.fees && FEE_ROLES.has(user.role)
   const firstName = user.full_name.split(' ')[0] || user.username
 
+  const studio = STUDIO_ROLES.has(user.role)
+  const termLine = d ? `${d.term.name} · Session ${d.term.academic_year} · ${user.school?.name}` : 'Loading…'
+
   return (
     <div className="grid gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
-          {greeting()}, {firstName}
-        </h1>
-        <p className="mt-1 text-sm text-muted-foreground">
-          {d ? `${d.term.name} · Session ${d.term.academic_year} · ${user.school?.name}` : 'Loading…'}
-        </p>
-      </div>
+      {studio ? (
+        <>
+          <BuildToday />
+          <div className="mt-2">
+            <h2 className="text-lg font-semibold tracking-tight">School at a glance</h2>
+            <p className="text-sm text-muted-foreground">{termLine}</p>
+          </div>
+        </>
+      ) : (
+        <div>
+          <h1 className="text-2xl font-semibold tracking-tight sm:text-3xl">
+            {greeting()}, {firstName}
+          </h1>
+          <p className="mt-1 text-sm text-muted-foreground">{termLine}</p>
+        </div>
+      )}
       <ErrorAlert error={dashboard.error} fallback="Could not load the dashboard." />
 
       {!d ? (

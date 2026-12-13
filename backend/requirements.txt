@@ -18,6 +18,10 @@ openpyxl==3.1.5
 # Image fields (school logos)
 Pillow==12.3.0
 
+# Rendering imported PDF templates (document studio)
+pdfplumber==0.11.11
+pypdfium2==5.15.2
+
 # AI study analysis: PDF pages to images, reply validation, prompt templates
 pymupdf==2.2
 pydantic==2.14.4

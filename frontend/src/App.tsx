@@ -144,7 +144,20 @@ const router = createBrowserRouter([
             path: 'students',
             lazy: async () => ({ Component: (await import('@/features/students/StudentsPage')).StudentsPage }),
           },
+          {
+            path: 'documents',
+            lazy: async () => ({ Component: (await import('@/features/documents/home/DocumentsPage')).DocumentsPage }),
+          },
         ],
+      },
+      // The document studio is a full-screen editor with its own header.
+      {
+        path: 'studio/:projectId/print',
+        lazy: async () => ({ Component: (await import('@/features/documents/drafts/PrintPage')).StudioPrintPage }),
+      },
+      {
+        path: 'studio/:projectId/*',
+        lazy: async () => ({ Component: (await import('@/features/documents/studio/StudioPage')).StudioPage }),
       },
       // Printable pages render without the app's sidebar and header.
       { path: 'print/ptm', lazy: async () => ({ Component: (await import('@/features/print/PrintPages')).PtmSheetPage }) },
