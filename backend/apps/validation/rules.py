@@ -67,19 +67,56 @@ def _num(value):
 # --- Completeness ---------------------------------------------------------
 
 
+#: Rules that only mean something while a feature is switched on.
+ATTENDANCE_RULES = ("R03", "R07", "R08", "R10", "R16")
+FEE_RULES = ("R09",)
+
+
+def enabled_rules(config):
+    """The rules that run for these settings, in registry order. A disabled
+    rule is neither executed nor listed."""
+    wanted = set(config["rules.enabled"])
+    for feature, codes in (("feature.attendance", ATTENDANCE_RULES), ("feature.fees", FEE_RULES)):
+        if config[feature]:
+            wanted |= set(codes)
+        else:
+            wanted -= set(codes)
+    return [info for code, info in REGISTRY.items() if code in wanted]
+
+
 @rule("R01", Severity.BLOCKER, "Exam not uploaded", "Completeness")
 def exam_not_uploaded(ctx):
     for exam in ctx.exams.values():
         if not ctx.attendance_by_exam.get(exam.id) and not ctx.marks_by_exam.get(exam.id):
             yield ctx.finding(
                 "R01",
-                f"No attendance or marks uploaded for {ctx.exam_label(exam)}.",
+                (
+                    f"No attendance or marks uploaded for {ctx.exam_label(exam)}."
+                    if ctx.attendance_on
+                    else f"No marks entered for {ctx.exam_label(exam)}."
+                ),
                 exam=exam,
             )
 
 
-@rule("R02", Severity.BLOCKER, "Present but no marks", "Completeness")
+@rule("R02", Severity.INFO, "Student with no mark", "Completeness")
 def present_without_marks(ctx):
+    """Without attendance, a missing mark is a valid state worth knowing about.
+    With it, a student who sat the paper and has no mark blocks publication."""
+    if not ctx.attendance_on:
+        for exam in ctx.exams.values():
+            if not ctx.marks_by_exam.get(exam.id):
+                continue  # the whole paper is missing: R01
+            for enrolment in ctx.roster(exam.section_id):
+                if (exam.id, enrolment.id) not in ctx.marks:
+                    yield ctx.finding(
+                        "R02",
+                        f"{ctx.student_label(enrolment.id)} has no mark in "
+                        f"{ctx.exam_label(exam)}.",
+                        exam=exam,
+                        enrolment_id=enrolment.id,
+                    )
+        return
     for (exam_id, enrolment_id), att in ctx.attendance.items():
         if att.presence == Presence.PRESENT and (exam_id, enrolment_id) not in ctx.marks:
             exam = ctx.exams[exam_id]
@@ -89,6 +126,7 @@ def present_without_marks(ctx):
                 f"but has no marks.",
                 exam=exam,
                 enrolment_id=enrolment_id,
+                severity=Severity.BLOCKER,
             )
 
 
@@ -235,21 +273,22 @@ def low_attendance(ctx):
             )
 
 
-@rule("R12", Severity.WARNING, "Zero marks while present", "Cross-reference")
+@rule("R12", Severity.WARNING, "Zero marks", "Cross-reference")
 def zero_marks_while_present(ctx):
     for (exam_id, enrolment_id), mark in ctx.marks.items():
         att = ctx.attendance.get((exam_id, enrolment_id))
-        if (
-            att
-            and att.presence == Presence.PRESENT
-            and not mark.is_absent
-            and mark.marks_obtained == 0
-        ):
+        present = att and att.presence == Presence.PRESENT
+        if (present or not ctx.attendance_on) and not mark.is_absent and mark.marks_obtained == 0:
             exam = ctx.exams[exam_id]
+            question = (
+                "while present. Genuine zero, or should this be AB?"
+                if ctx.attendance_on
+                else "Genuine zero, or a mark not yet entered?"
+            )
             yield ctx.finding(
                 "R12",
-                f"{ctx.student_label(enrolment_id)} scored 0 in {ctx.exam_label(exam)} "
-                f"while present. Genuine zero, or should this be AB?",
+                f"{ctx.student_label(enrolment_id)} scored 0 in {ctx.exam_label(exam)}"
+                f"{' ' if ctx.attendance_on else '. '}{question}",
                 exam=exam,
                 enrolment_id=enrolment_id,
                 mark=mark,
@@ -258,21 +297,19 @@ def zero_marks_while_present(ctx):
 
 # --- Anomaly --------------------------------------------------------------
 
-OUTLIER_STRONG_PERCENT = Decimal("75")
-OUTLIER_WEAK_PERCENT = Decimal("25")
-
-
 @rule("R13", Severity.WARNING, "One subject far below the rest", "Anomaly")
 def subject_outlier(ctx):
     """A student strong everywhere but one subject: often a typo or a mark
     entered against the wrong roll number."""
+    strong = Decimal(str(ctx.settings["rules.r13.high_avg"]))
+    weak = Decimal(str(ctx.settings["rules.r13.low_score"]))
     for enrolment_id, by_exam in ctx.main_percent_by_student.items():
-        if len(by_exam) < 3:
+        if len(by_exam) < ctx.settings["rules.r13.min_subjects"]:
             continue
         for exam_id, percent in by_exam.items():
             others = [p for e, p in by_exam.items() if e != exam_id]
             average = sum(others) / len(others)
-            if average >= OUTLIER_STRONG_PERCENT and percent <= OUTLIER_WEAK_PERCENT:
+            if average >= strong and percent <= weak:
                 exam = ctx.exams[exam_id]
                 yield ctx.finding(
                     "R13",
@@ -289,13 +326,11 @@ def subject_outlier(ctx):
                 )
 
 
-DUPLICATE_MIN_STUDENTS = 10
-
-
 @rule("R14", Severity.WARNING, "Marks identical to another section", "Anomaly")
 def duplicated_column(ctx):
     """The same marks, roll by roll, in two sections: the classic copy-paste
     of the wrong column into a spreadsheet."""
+    minimum = ctx.settings["rules.r14.min_students"]
     groups = defaultdict(list)
     for exam in ctx.exams.values():
         groups[(exam.subject_id, exam.component_id)].append(exam)
@@ -307,7 +342,7 @@ def duplicated_column(ctx):
             for second in exams[i + 1 :]:
                 second_marks = ctx.marks_by_roll(second.id)
                 common = first_marks.keys() & second_marks.keys()
-                if len(common) < DUPLICATE_MIN_STUDENTS:
+                if len(common) < minimum:
                     continue
                 if all(first_marks[r] == second_marks[r] for r in common):
                     yield ctx.finding(

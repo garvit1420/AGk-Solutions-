@@ -54,17 +54,17 @@ export function LoginPage() {
         <Logo inverted />
         <div className="relative mt-auto max-w-md">
           <h2 className="text-3xl leading-tight font-semibold text-white">
-            Every result checked before it reaches a student or parent.
+            Every result checked before it reaches a student.
           </h2>
           <p className="mt-4 text-sidebar-foreground/80">
-            Marks are cross-verified against exam attendance, fee eligibility and the attendance
-            register, so errors are caught by the system instead of on a report card.
+            Marks are checked for gaps and errors before results are computed, so mistakes are
+            caught by the system instead of on a mark sheet.
           </p>
           <ul className="mt-8 grid gap-3 text-sm">
             {[
               'Excel upload with row-by-row validation',
-              '14 automatic discrepancy checks',
-              'Report cards, PTM sheets and admit cards',
+              'Automatic discrepancy checks on every paper',
+              'Ranks, percentiles and written feedback for students',
             ].map((item) => (
               <li key={item} className="flex items-center gap-2.5">
                 <CheckCircle2 className="size-4 text-emerald-300" aria-hidden />
@@ -82,7 +82,7 @@ export function LoginPage() {
         <div className="w-full max-w-sm">
           <Logo className="mb-10 lg:hidden" />
           <h1 className="text-2xl font-semibold tracking-tight">Sign in</h1>
-          <p className="mt-1.5 text-sm text-muted-foreground">Use the username your school gave you.</p>
+          <p className="mt-1.5 text-sm text-muted-foreground">Use the username your college gave you.</p>
 
           <form onSubmit={handleSubmit} className="mt-8 grid gap-4" noValidate>
             {errorMessage && (
@@ -100,7 +100,7 @@ export function LoginPage() {
                 autoComplete="username"
                 autoCapitalize="none"
                 spellCheck={false}
-                placeholder="schoolcode.yourname"
+                placeholder="Username"
                 className="h-10"
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
@@ -134,7 +134,7 @@ export function LoginPage() {
           </form>
 
           <p className="mt-8 text-center text-xs text-muted-foreground">
-            Forgot your password? Ask your school administrator to reset it.
+            Forgot your password? Ask your college administrator to reset it.
           </p>
         </div>
       </main>

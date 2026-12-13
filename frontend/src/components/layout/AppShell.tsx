@@ -124,9 +124,14 @@ function Shell() {
   const drawerOpen = drawerPath === location.pathname
   const setDrawerOpen = (open: boolean) => setDrawerPath(open ? location.pathname : null)
 
+  // Pipeline steps are numbered by what is shown, so hiding one leaves no gap.
+  let step = 0
   const groups = NAV_GROUPS.map((g) => ({
     ...g,
-    items: g.items.filter((item) => user.role && item.roles.includes(user.role)),
+    items: g.items
+      .filter((item) => user.role && item.roles.includes(user.role))
+      .filter((item) => item.to !== '/fees' || user.features.fees)
+      .map((item) => (item.step ? { ...item, step: ++step } : item)),
   })).filter((g) => g.items.length > 0)
 
   function handleLogout() {
@@ -162,7 +167,7 @@ function Shell() {
       <nav className="flex-1 overflow-y-auto px-3" aria-label="Main">
         {groups.map((group) => (
           <div key={group.title} className="mb-5">
-            <div className="px-3 pb-1.5 text-[11px] font-semibold tracking-wider text-sidebar-foreground/50 uppercase">
+            <div className="px-3 pb-1.5 text-caption font-semibold tracking-wider text-sidebar-foreground/50 uppercase">
               {group.title}
             </div>
             <ul className="grid gap-0.5">
@@ -185,7 +190,7 @@ function Shell() {
                     {to === '/validation' && (openBlockers > 0 || openWarnings > 0) && (
                       <span
                         className={cn(
-                          'rounded-full px-1.5 py-0.5 text-[10px] font-semibold tabular-nums',
+                          'rounded-full px-1.5 py-0.5 text-micro font-semibold tabular-nums',
                           openBlockers > 0 ? 'bg-red-600 text-white' : 'bg-amber-500 text-white',
                         )}
                         title={
@@ -198,7 +203,7 @@ function Shell() {
                       </span>
                     )}
                     {step && (
-                      <span className="flex size-5 items-center justify-center rounded-full border border-current/30 text-[10px] font-semibold opacity-70">
+                      <span className="flex size-5 items-center justify-center rounded-full border border-current/30 text-micro font-semibold opacity-70">
                         {step}
                       </span>
                     )}

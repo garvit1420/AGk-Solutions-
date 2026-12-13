@@ -6,11 +6,13 @@ import { Link, useParams } from 'react-router'
 import { ErrorAlert, PageHeader, Select, SuccessAlert, ToneBadge } from '@/components/common'
 import { UploadBox } from '@/components/UploadBox'
 import { Alert, AlertDescription } from '@/components/ui/alert'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { useCurrentUser } from '@/features/auth/currentUser'
 import { apiFetch } from '@/lib/api'
 import type { ExamSheet, Presence, SheetRow, UploadResponse } from '@/types/api'
 
@@ -22,6 +24,7 @@ const PRESENCE_LABEL: Record<Presence, string> = {
 }
 
 export function ExamSheetPage() {
+  const { attendance } = useCurrentUser().features
   const { examId } = useParams()
   const queryClient = useQueryClient()
   const [notice, setNotice] = useState<string | null>(null)
@@ -84,7 +87,7 @@ export function ExamSheetPage() {
           <CardContent>
             <UploadBox
               label="Upload filled sheet"
-              hint="Fill the template's Attendance and Marks columns. A sheet with any invalid row is rejected whole, so nothing is half-imported."
+              hint="Fill in the template. A sheet with any invalid row is rejected whole, so nothing is half-imported."
               icon={Upload}
               upload={(file) => {
                 const form = new FormData()
@@ -93,7 +96,7 @@ export function ExamSheetPage() {
               }}
               onSuccess={(r) => {
                 setNotice(
-                  `Imported ${r.rows_imported} rows. Run the discrepancy check to verify them against attendance and eligibility.`,
+                  `Imported ${r.rows_imported} rows. Run the discrepancy check to verify them.`,
                 )
                 refresh()
               }}
@@ -109,7 +112,7 @@ export function ExamSheetPage() {
               <TableRow>
                 <TableHead className="w-16 pl-4">Roll</TableHead>
                 <TableHead>Student</TableHead>
-                <TableHead>Attendance</TableHead>
+                {attendance && <TableHead>Attendance</TableHead>}
                 <TableHead>Marks</TableHead>
                 <TableHead className="pr-4 text-right">{editable ? 'Save' : ''}</TableHead>
               </TableRow>
@@ -156,6 +159,7 @@ function SheetTableRow({
   editable: boolean
   onSaved: (message: string) => void
 }) {
+  const { attendance } = useCurrentUser().features
   const [presence, setPresence] = useState<Presence>(row.presence ?? 'present')
   const [marks, setMarks] = useState(marksText(row))
   const dirty = presence !== (row.presence ?? 'present') || marks !== marksText(row) || !row.presence
@@ -179,25 +183,27 @@ function SheetTableRow({
         <div className="font-medium">{row.student_name}</div>
         <div className="font-mono text-xs text-muted-foreground">{row.admission_number}</div>
       </TableCell>
-      <TableCell>
-        {editable ? (
-          <Select
-            aria-label={`Attendance for roll ${row.roll_number}`}
-            value={presence}
-            onChange={(e) => setPresence(e.target.value as Presence)}
-          >
-            {Object.entries(PRESENCE_LABEL).map(([value, label]) => (
-              <option key={value} value={value}>
-                {label}
-              </option>
-            ))}
-          </Select>
-        ) : row.presence ? (
-          PRESENCE_LABEL[row.presence]
-        ) : (
-          <ToneBadge tone="warn">Not recorded</ToneBadge>
-        )}
-      </TableCell>
+      {attendance && (
+        <TableCell>
+          {editable ? (
+            <Select
+              aria-label={`Attendance for roll ${row.roll_number}`}
+              value={presence}
+              onChange={(e) => setPresence(e.target.value as Presence)}
+            >
+              {Object.entries(PRESENCE_LABEL).map(([value, label]) => (
+                <option key={value} value={value}>
+                  {label}
+                </option>
+              ))}
+            </Select>
+          ) : row.presence ? (
+            PRESENCE_LABEL[row.presence]
+          ) : (
+            <ToneBadge tone="warn">Not recorded</ToneBadge>
+          )}
+        </TableCell>
+      )}
       <TableCell>
         {editable ? (
           <div className="grid gap-1">

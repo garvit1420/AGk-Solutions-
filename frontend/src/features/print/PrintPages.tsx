@@ -43,7 +43,7 @@ function PrintFrame({ title, children }: { title: string; children: ReactNode })
 function Sheet({ children, breakAfter }: { children: ReactNode; breakAfter?: boolean }) {
   return (
     <section
-      className={`mb-4 bg-white p-8 text-[13px] text-black shadow-sm print:mb-0 print:shadow-none ${breakAfter ? 'print:break-after-page' : ''}`}
+      className={`mb-4 bg-white p-8 text-print text-black shadow-sm print:mb-0 print:shadow-none ${breakAfter ? 'print:break-after-page' : ''}`}
     >
       {children}
     </section>
@@ -53,6 +53,7 @@ function Sheet({ children, breakAfter }: { children: ReactNode; breakAfter?: boo
 const cell = 'border border-neutral-400 px-2 py-1'
 
 export function ReportCardPage() {
+  const { attendance } = useCurrentUser().features
   const { resultId } = useParams()
   // A parent is served by the endpoint that only returns their own child's published card.
   const role = useCurrentUser().role
@@ -155,10 +156,12 @@ export function ReportCardPage() {
             <div className="text-xs">Rank in section</div>
             <div className="font-semibold">{c.rank_in_section ? `${c.rank_in_section} of ${c.section_size}` : '—'}</div>
           </div>
-          <div className={cell}>
-            <div className="text-xs">Attendance</div>
-            <div className="font-semibold">{c.attendance_percent ? `${c.attendance_percent}%` : '—'}</div>
-          </div>
+          {attendance && (
+            <div className={cell}>
+              <div className="text-xs">Attendance</div>
+              <div className="font-semibold">{c.attendance_percent ? `${c.attendance_percent}%` : '—'}</div>
+            </div>
+          )}
         </div>
 
         <div className={`${cell} mt-4 min-h-14`}>
@@ -183,7 +186,7 @@ export function ReportCardPage() {
           <div className="mx-4 border-t border-black pt-1">Principal</div>
         </footer>
         {c.published_at && (
-          <p className="mt-6 text-center text-[10px] text-neutral-500">Published {formatDate(c.published_at)}</p>
+          <p className="mt-6 text-center text-micro text-neutral-500">Published {formatDate(c.published_at)}</p>
         )}
       </Sheet>
     </PrintFrame>
@@ -191,6 +194,7 @@ export function ReportCardPage() {
 }
 
 export function PtmSheetPage() {
+  const { attendance } = useCurrentUser().features
   const [params] = useSearchParams()
   const query = { term: params.get('term') ?? '', section: params.get('section') ?? '' }
   const ptm = useQuery({
@@ -211,8 +215,9 @@ export function PtmSheetPage() {
             Parent–Teacher Meeting · {p.section} · {p.term}
           </h2>
           <p className="text-xs">
-            Class teacher: {p.class_teacher ?? '—'} · Minimum attendance {Number(p.minimum_attendance_percent)}% ·{' '}
-            {low} student(s) below minimum
+            Class teacher: {p.class_teacher ?? '—'}
+            {attendance &&
+              ` · Minimum attendance ${Number(p.minimum_attendance_percent)}% · ${low} student(s) below minimum`}
           </p>
         </header>
         <table className="mt-4 w-full border-collapse text-xs">
@@ -222,7 +227,7 @@ export function PtmSheetPage() {
               <th className={`${cell} text-left`}>Student</th>
               <th className={`${cell} text-left`}>Parent / Guardian</th>
               <th className={cell}>Phone</th>
-              <th className={cell}>Attendance</th>
+              {attendance && <th className={cell}>Attendance</th>}
               <th className={cell}>Result %</th>
               <th className={cell}>Grade</th>
               <th className={`${cell} w-40`}>Parent's signature / remarks</th>
@@ -235,10 +240,12 @@ export function PtmSheetPage() {
                 <td className={cell}>{r.student}</td>
                 <td className={cell}>{r.guardian_name}</td>
                 <td className={`${cell} text-center`}>{r.guardian_phone}</td>
-                <td className={`${cell} text-center ${r.low_attendance ? 'font-semibold text-red-700' : ''}`}>
-                  {r.attendance_percent ? `${r.attendance_percent}% (${r.days_present}/${r.working_days})` : '—'}
-                  {r.low_attendance && ' ⚠'}
-                </td>
+                {attendance && (
+                  <td className={`${cell} text-center ${r.low_attendance ? 'font-semibold text-red-700' : ''}`}>
+                    {r.attendance_percent ? `${r.attendance_percent}% (${r.days_present}/${r.working_days})` : '—'}
+                    {r.low_attendance && ' ⚠'}
+                  </td>
+                )}
                 <td className={`${cell} text-center`}>{r.result_percent ?? '—'}</td>
                 <td className={`${cell} text-center`}>{r.grade ?? '—'}</td>
                 <td className={cell} />
@@ -341,6 +348,7 @@ const PROMOTION_STYLE: Record<string, string> = {
 }
 
 export function AnnualReportCardPage() {
+  const { attendance } = useCurrentUser().features
   const { resultId } = useParams()
   const role = useCurrentUser().role
   const isParent = role === 'parent' || role === 'student'
@@ -409,7 +417,7 @@ export function AnnualReportCardPage() {
               <th className={`${cell} text-left`}>Subject</th>
               {c.terms.map((t) => (
                 <th key={t.id} className={cell}>
-                  {t.name} %<div className="text-[10px] font-normal">weight {Number(t.weight_percent)}%</div>
+                  {t.name} %<div className="text-micro font-normal">weight {Number(t.weight_percent)}%</div>
                 </th>
               ))}
               <th className={cell}>Annual %</th>
@@ -450,10 +458,12 @@ export function AnnualReportCardPage() {
               {c.rank_in_section ? `${c.rank_in_section} of ${c.section_size}` : '—'}
             </div>
           </div>
-          <div className={cell}>
-            <div className="text-xs">Attendance (session)</div>
-            <div className="font-semibold">{c.attendance_percent ? `${c.attendance_percent}%` : '—'}</div>
-          </div>
+          {attendance && (
+            <div className={cell}>
+              <div className="text-xs">Attendance (session)</div>
+              <div className="font-semibold">{c.attendance_percent ? `${c.attendance_percent}%` : '—'}</div>
+            </div>
+          )}
         </div>
         {c.promotion_note && <p className={`${cell} mt-2`}>{c.promotion_note}</p>}
 
@@ -478,7 +488,7 @@ export function AnnualReportCardPage() {
           <div className="mx-4 border-t border-black pt-1">Principal</div>
         </footer>
         {c.published_at && (
-          <p className="mt-6 text-center text-[10px] text-neutral-500">Published {formatDate(c.published_at)}</p>
+          <p className="mt-6 text-center text-micro text-neutral-500">Published {formatDate(c.published_at)}</p>
         )}
       </Sheet>
     </PrintFrame>

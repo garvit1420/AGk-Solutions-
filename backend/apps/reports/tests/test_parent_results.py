@@ -1,5 +1,7 @@
 """What a parent can and cannot see of their child's results."""
 
+from django.test import override_settings
+
 from django.contrib.auth import get_user_model
 from django.core.cache import cache
 from rest_framework.test import APITestCase
@@ -13,6 +15,8 @@ User = get_user_model()
 PASSWORD = "x-12345678ab"
 
 
+# Fees and attendance are switched off for the college model; these test the legacy features.
+@override_settings(FEATURE_FEES=True, FEATURE_ATTENDANCE=True)
 class ParentResultsTests(APITestCase):
     @classmethod
     def setUpTestData(cls):

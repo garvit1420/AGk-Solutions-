@@ -8,6 +8,7 @@ export type Role =
   | 'subject_teacher'
   | 'parent'
   | 'student'
+  | 'teacher'
 
 export interface SchoolSummary {
   id: number
@@ -27,6 +28,8 @@ export interface SessionUser {
   /** The section(s) a class teacher is in charge of. Empty for everyone else. */
   class_sections: { id: number; label: string }[]
   school: SchoolSummary | null
+  /** Parts of the old school product that are switched off for the college. */
+  features: { fees: boolean; attendance: boolean }
 }
 
 export type Session = { authenticated: false } | { authenticated: true; user: SessionUser }
@@ -95,14 +98,14 @@ export interface DashboardData {
   term: { id: number; name: string; academic_year: string }
   students: number
   sections: number
-  fees: { due: string; collected: string; percent_collected: string }
+  fees: { due: string; collected: string; percent_collected: string } | null
   eligibility: {
     computed: number
     eligible: number
     blocked: number
     withheld: number
     overridden: number
-  }
+  } | null
   exams: { total: number; uploaded: number }
   validation: {
     last_run: string | null

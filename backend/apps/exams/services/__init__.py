@@ -19,7 +19,7 @@ from apps.ingestion.models import DataKind, UploadBatch
 from apps.ingestion.sheets import build_workbook, find_column, read_rows
 from apps.schools.models import Enrolment
 
-from .models import Exam, ExamAttendance, MarkEntry
+from ..models import Exam, ExamAttendance, MarkEntry
 
 Presence = ExamAttendance.Presence
 

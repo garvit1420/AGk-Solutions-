@@ -1,17 +1,43 @@
 import { Navigate, Outlet } from 'react-router'
 
+import { FullPageMessage } from '@/components/FullPage'
 import { useCurrentUser } from './currentUser'
+import { homeFor } from './home'
+import { useLogout } from './session'
 
-/** Parents have their own portal; the staff screens are not for them. */
+/** The office screens. Students, teachers and parents have their own areas. */
 export function StaffOnly() {
   const user = useCurrentUser()
-  if (user.role === 'parent' || user.role === 'student') return <Navigate to="/parent" replace />
-  return <Outlet />
+  const home = homeFor(user.role)
+  return home === '/' ? <Outlet /> : <Navigate to={home} replace />
+}
+
+export function StudentOnly() {
+  const user = useCurrentUser()
+  return user.role === 'student' ? <Outlet /> : <Navigate to={homeFor(user.role)} replace />
+}
+
+export function TeacherOnly() {
+  const user = useCurrentUser()
+  return user.role === 'teacher' ? <Outlet /> : <Navigate to={homeFor(user.role)} replace />
 }
 
 export function ParentOnly() {
   const user = useCurrentUser()
-  if (user.role !== 'parent' && user.role !== 'student') return <Navigate to="/" replace />
+  const logout = useLogout()
+  const paysFees = user.role === 'student' && user.features.fees
+  if (user.role !== 'parent' && !paysFees) return <Navigate to={homeFor(user.role)} replace />
+  // The parent portal is about fees, which are switched off for the college.
+  if (!user.features.fees) {
+    return (
+      <FullPageMessage
+        title="Nothing to show here"
+        description="Parent accounts have no screens in this college setup. Students sign in with their own login."
+        actionLabel="Sign out"
+        onAction={() => logout.mutate()}
+      />
+    )
+  }
   return <Outlet />
 }
 

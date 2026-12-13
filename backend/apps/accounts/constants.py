@@ -11,6 +11,8 @@ class Role(models.TextChoices):
     SUBJECT_TEACHER = "subject_teacher", "Subject Teacher"
     PARENT = "parent", "Parent"
     STUDENT = "student", "Student"
+    #: The college model's teacher: writes marks for assigned papers only.
+    TEACHER = "teacher", "Teacher"
 
 
 #: Roles permitted to change school-wide configuration.

@@ -15,7 +15,7 @@ from apps.core.tenancy import school_of
 from apps.ingestion.sheets import SheetError
 from apps.ingestion.validators import validate_spreadsheet
 from apps.schools.models import Enrolment
-from apps.schools.visibility import own_class_only
+from apps.schools.visibility import is_teacher, own_class_only
 
 from . import services
 from .models import Exam, ExamAttendance, MarkEntry
@@ -53,6 +53,12 @@ def _exam_for(request, pk):
 def _require_edit(request, exam):
     if not services.can_edit_exam(request.user, exam):
         raise PermissionDenied("You are not assigned to this subject and section.")
+
+
+def _require_read(request, exam):
+    """Teachers may only open their own papers; the office may open any."""
+    if is_teacher(request.user):
+        _require_edit(request, exam)
 
 
 class ExamListView(APIView):
@@ -147,6 +153,7 @@ class ExamSheetView(APIView):
 
     def get(self, request, pk):
         exam = _exam_for(request, pk)
+        _require_read(request, exam)
         return Response(
             {
                 "exam": {
@@ -172,6 +179,7 @@ class ExamTemplateView(APIView):
 
     def get(self, request, pk):
         exam = _exam_for(request, pk)
+        _require_read(request, exam)
         filename = slugify(f"{exam.section} {exam.subject.code} {exam.component.name}") or "marks"
         response = HttpResponse(
             services.template_bytes(exam),

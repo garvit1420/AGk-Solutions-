@@ -13,11 +13,12 @@ import { useTerm } from '@/features/term/termContext'
 import { apiFetch } from '@/lib/api'
 import type { ExamRow } from '@/types/api'
 
-function progress(exam: ExamRow) {
-  if (exam.attendance_count === 0 && exam.marks_count === 0) {
+function progress(exam: ExamRow, attendance: boolean) {
+  const expected = attendance ? exam.attendance_count : exam.enrolled
+  if ((!attendance || exam.attendance_count === 0) && exam.marks_count === 0) {
     return <ToneBadge tone="bad">Not uploaded</ToneBadge>
   }
-  if (exam.attendance_count < exam.enrolled || exam.marks_count < exam.attendance_count) {
+  if ((attendance && exam.attendance_count < exam.enrolled) || exam.marks_count < expected) {
     return <ToneBadge tone="warn">Incomplete</ToneBadge>
   }
   if (exam.status === 'published') return <ToneBadge tone="info">Published</ToneBadge>
@@ -53,14 +54,14 @@ export function ExamsPage() {
       }),
   })
 
-  const rows = (exams.data?.results ?? [])
-    .filter((e) => !/periodic/i.test(e.component))
+  const rows = exams.data?.results ?? []
+  const { attendance } = user.features
 
   return (
     <div className="grid gap-4">
       <PageHeader
         title="Exams & marks"
-        description={`${term.name}: each paper's attendance and marks. Open a paper to download its Excel template or upload the filled sheet.`}
+        description={`${term.name}: each paper's marks. Open a paper to download its Excel template or upload the filled sheet.`}
       />
       <Card className="py-4">
         <CardContent className="flex flex-wrap items-end gap-3">
@@ -100,7 +101,7 @@ export function ExamsPage() {
                 <TableHead className="pl-4">Paper</TableHead>
                 <TableHead>Section</TableHead>
                 <TableHead className="hidden md:table-cell">Teacher</TableHead>
-                <TableHead className="text-right">Attendance</TableHead>
+                {attendance && <TableHead className="text-right">Attendance</TableHead>}
                 <TableHead className="text-right">Marks</TableHead>
                 <TableHead>Status</TableHead>
                 <TableHead className="pr-4" />
@@ -152,13 +153,15 @@ export function ExamsPage() {
                   </TableCell>
                   <TableCell>{exam.section}</TableCell>
                   <TableCell className="hidden md:table-cell">{exam.teacher ?? '—'}</TableCell>
-                  <TableCell className="text-right tabular-nums">
-                    {exam.attendance_count}/{exam.enrolled}
-                  </TableCell>
+                  {attendance && (
+                    <TableCell className="text-right tabular-nums">
+                      {exam.attendance_count}/{exam.enrolled}
+                    </TableCell>
+                  )}
                   <TableCell className="text-right tabular-nums">
                     {exam.marks_count}/{exam.enrolled}
                   </TableCell>
-                  <TableCell>{progress(exam)}</TableCell>
+                  <TableCell>{progress(exam, attendance)}</TableCell>
                   <TableCell className="pr-4 text-right">
                     <Link
                       to={`/exams/${exam.id}`}

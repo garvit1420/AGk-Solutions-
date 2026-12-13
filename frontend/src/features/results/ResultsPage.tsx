@@ -4,7 +4,8 @@ import { Calculator, FileText, IdCard, Printer, Send } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 
 import { ErrorAlert, PageHeader, Select, SuccessAlert, ToneBadge } from '@/components/common'
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
@@ -111,13 +112,15 @@ export function ResultsPage() {
               <Link to={`/print/ptm?${printQuery}`} className={buttonVariants({ variant: 'outline' })}>
                 <Printer aria-hidden /> PTM sheet
               </Link>
-              <Link to={`/print/admit-cards?${printQuery}`} className={buttonVariants({ variant: 'outline' })}>
-                <IdCard aria-hidden /> Admit cards
-              </Link>
+              {user.features.fees && (
+                <Link to={`/print/admit-cards?${printQuery}`} className={buttonVariants({ variant: 'outline' })}>
+                  <IdCard aria-hidden /> Admit cards
+                </Link>
+              )}
             </div>
           ) : (
             <span className="pb-1.5 text-sm text-muted-foreground">
-              Choose a section for its PTM sheet and admit cards.
+              Choose a section for its PTM sheet{user.features.fees ? ' and admit cards' : ''}.
             </span>
           )}
         </CardContent>
@@ -135,7 +138,9 @@ export function ResultsPage() {
                 <TableHead className="text-right">%</TableHead>
                 <TableHead>Grade</TableHead>
                 <TableHead>Result</TableHead>
-                <TableHead className="hidden text-right md:table-cell">Attendance</TableHead>
+                {user.features.attendance && (
+                  <TableHead className="hidden text-right md:table-cell">Attendance</TableHead>
+                )}
                 <TableHead className="pr-4 text-right">Report card</TableHead>
               </TableRow>
             </TableHeader>
@@ -173,9 +178,11 @@ export function ResultsPage() {
                     {outcomeBadge(r)}
                     {r.status === 'draft' && <span className="ml-1 text-xs text-muted-foreground">draft</span>}
                   </TableCell>
-                  <TableCell className="hidden text-right tabular-nums md:table-cell">
-                    {r.attendance_percent ? `${r.attendance_percent}%` : '—'}
-                  </TableCell>
+                  {user.features.attendance && (
+                    <TableCell className="hidden text-right tabular-nums md:table-cell">
+                      {r.attendance_percent ? `${r.attendance_percent}%` : '—'}
+                    </TableCell>
+                  )}
                   <TableCell className="pr-4 text-right">
                     <Link
                       to={`/print/report-card/${r.id}`}

@@ -8,17 +8,24 @@ import { ApiError } from '@/lib/api'
 import type { RowError } from '@/lib/api'
 import type { UploadResponse } from '@/types/api'
 
-interface UploadBoxProps {
+interface UploadBoxProps<T> {
   label: string
   hint: string
   icon: LucideIcon
-  upload: (file: File) => Promise<UploadResponse>
-  onSuccess: (response: UploadResponse) => void
+  upload: (file: File) => Promise<T>
+  onSuccess: (response: T) => void
   disabled?: boolean
 }
 
 /** File picker that uploads immediately and lists any row-level errors. */
-export function UploadBox({ label, hint, icon: Icon, upload, onSuccess, disabled }: UploadBoxProps) {
+export function UploadBox<T = UploadResponse>({
+  label,
+  hint,
+  icon: Icon,
+  upload,
+  onSuccess,
+  disabled,
+}: UploadBoxProps<T>) {
   const input = useRef<HTMLInputElement>(null)
   const [busy, setBusy] = useState(false)
   const [problem, setProblem] = useState<{ detail: string; rows: RowError[] } | null>(null)
@@ -72,7 +79,7 @@ export function UploadBox({ label, hint, icon: Icon, upload, onSuccess, disabled
               <ul className="mt-2 max-h-48 list-disc overflow-auto pl-5 text-xs">
                 {problem.rows.map((r, i) => (
                   <li key={i}>
-                    Row {r.row}, {r.column}: {r.message}
+                    Row {r.row}{r.column ? `, ${r.column}` : ''}: {r.message}
                   </li>
                 ))}
               </ul>

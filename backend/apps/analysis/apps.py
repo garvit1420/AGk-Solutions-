@@ -1,0 +1,13 @@
+from django.apps import AppConfig
+
+
+class AnalysisConfig(AppConfig):
+    default_auto_field = "django.db.models.BigAutoField"
+    name = "apps.analysis"
+    label = "analysis"
+    verbose_name = "AI study analysis"
+
+    def ready(self):
+        from . import runner
+
+        runner.register_startup_cleanup()

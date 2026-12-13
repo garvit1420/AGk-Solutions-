@@ -7,8 +7,10 @@ venv/
 
 # Django
 *.sqlite3
+*.sqlite3.*
 *.sqlite3-journal
 /media/
+/private_media/
 /staticfiles/
 
 # Tooling
