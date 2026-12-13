@@ -470,6 +470,31 @@ class SourceDetailView(UploadThrottled):
         return Response(project_detail(project))
 
 
+class SourceCellView(APIView):
+    """Edits one cell of an already-extracted source, for the common "blank
+    cell" fix offered straight from a draft's details panel."""
+
+    permission_classes = [CanUseStudio]
+
+    def patch(self, request, pk):
+        source = get_source(request, pk)
+        project = source.project
+        column = request.data.get("column")
+        row = request.data.get("row")
+        if not column or row is None:
+            raise ValidationError({"detail": "Give a row and a column."})
+        try:
+            row = int(row)
+        except (TypeError, ValueError):
+            raise ValidationError({"row": "Give a row number."}) from None
+        try:
+            services.update_source_cell(project, source, request.user, row, column, request.data.get("value"))
+        except SourceError as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_400_BAD_REQUEST)
+        project.refresh_from_db()
+        return Response({"source": source_summary(source), "project": project_detail(project)})
+
+
 class SourceExportView(APIView):
     """The extracted table as an Excel file, e.g. to correct values read from a PDF."""
 
@@ -559,7 +584,7 @@ class RunListView(APIView):
 def document_brief(d: GeneratedDocument):
     return {
         "id": d.pk, "index": d.index, "identity": d.identity, "title": d.title, "status": d.status,
-        "primary_row": d.primary_row, "approved": d.approved,
+        "primary_row": d.primary_row, "approved": d.approved, "excluded": d.excluded,
         "errors": sum(1 for i in d.issues if i.get("severity") == "error"),
         "warnings": sum(1 for i in d.issues if i.get("severity") == "warning"),
         "findings": len(d.findings),
@@ -600,12 +625,30 @@ class RunDocumentsView(APIView):
                 docs = docs.filter(pk__in=[int(i) for i in ids.split(",") if i])
             except ValueError:
                 raise ValidationError({"ids": "Invalid document ids."}) from None
+        else:
+            docs = docs.exclude(excluded=True)
         statuses = request.query_params.get("status")
         if statuses:
             docs = docs.filter(status__in=statuses.split(","))
         if request.query_params.get("approved") == "1":
             docs = docs.filter(approved=True)
         return Response([document_full(d) for d in docs[:2000]])
+
+
+class RunReviewView(APIView):
+    """Runs the built-in discrepancy engine against an already-generated run,
+    on demand — not a side effect of generation."""
+
+    permission_classes = [CanUseStudio]
+
+    def post(self, request, pk):
+        run = get_run(request, pk)
+        try:
+            services.run_discrepancy_check(run, request.user)
+        except services.RunStale as exc:
+            return Response({"detail": str(exc)}, status=status.HTTP_409_CONFLICT)
+        run.refresh_from_db()
+        return Response(run_summary(run))
 
 
 class ApproveRunView(APIView):
@@ -615,11 +658,11 @@ class ApproveRunView(APIView):
         run = get_run(request, pk)
         approve = request.data.get("approved", True) is not False
         if approve:
-            unfinished = run.documents.exclude(status=GeneratedDocument.Status.READY).exclude(approved=True).count()
+            unfinished = run.documents.exclude(excluded=True).exclude(status=GeneratedDocument.Status.READY).exclude(approved=True).count()
             if unfinished and not request.data.get("ready_only"):
                 return Response({"detail": f"{unfinished} document(s) still need attention. Approve the ready ones only, "
                                            "or fix the problems and generate again."}, status=status.HTTP_409_CONFLICT)
-            run.documents.filter(status=GeneratedDocument.Status.READY).update(approved=True)
+            run.documents.exclude(excluded=True).filter(status=GeneratedDocument.Status.READY).update(approved=True)
             run.status = GenerationRun.Status.APPROVED
             run.approved_by = request.user
             run.approved_at = timezone.now()
@@ -641,8 +684,27 @@ class ApproveDocumentView(APIView):
         if approve and doc.status == GeneratedDocument.Status.BLOCKED:
             return Response({"detail": "A blocked document cannot be approved. Fix its source information and generate again."},
                             status=status.HTTP_409_CONFLICT)
+        if approve and doc.excluded:
+            return Response({"detail": "This document is excluded from the batch. Include it again first."},
+                            status=status.HTTP_409_CONFLICT)
         doc.approved = approve
         doc.save(update_fields=["approved", "updated_at"])
+        return Response(document_brief(doc))
+
+
+class ExcludeDocumentView(APIView):
+    """Leaves a document out of batch print, export and approval, without
+    deleting it: the resolution the discrepancy review usually calls for."""
+
+    permission_classes = [CanUseStudio]
+
+    def post(self, request, pk):
+        doc = get_object_or_404(GeneratedDocument.objects.filter(run__project__in=visible_projects(request)), pk=pk)
+        exclude = request.data.get("excluded", True) is not False
+        doc.excluded = exclude
+        if exclude:
+            doc.approved = False
+        doc.save(update_fields=["excluded", "approved", "updated_at"])
         return Response(document_brief(doc))
 
 
@@ -654,7 +716,7 @@ class RunExportView(APIView):
     def get(self, request, pk):
         run = get_run(request, pk)
         elements = {e["id"]: e for e in all_elements(run.template_snapshot)}
-        docs = list(run.documents.all())
+        docs = list(run.documents.exclude(excluded=True))
         ids = []
         for doc in docs:
             for eid, val in doc.values.items():

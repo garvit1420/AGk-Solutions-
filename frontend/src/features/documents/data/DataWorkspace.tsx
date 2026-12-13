@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { AlertCircle, Building2, FileSpreadsheet, FolderOpen, Images, Link2, Loader2, Plus, Star, Upload } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
@@ -31,6 +31,7 @@ export function DataWorkspace({
   onProject,
   notify,
   onDesign,
+  focus,
 }: {
   project: Project
   meta: StudioMeta
@@ -38,8 +39,14 @@ export function DataWorkspace({
   onProject: (p: Project) => void
   notify: (text: string) => void
   onDesign: () => void
+  focus?: { source: number; query?: string } | null
 }) {
-  const [selected, setSelected] = useState<number | 'links'>(project.sources.length > 1 ? 'links' : (project.sources[0]?.id ?? 'links'))
+  const [selected, setSelected] = useState<number | 'links'>(
+    focus?.source ?? (project.sources.length > 1 ? 'links' : (project.sources[0]?.id ?? 'links')),
+  )
+  useEffect(() => {
+    if (focus?.source) setSelected(focus.source)
+  }, [focus])
   const [uploading, setUploading] = useState<string | null>(null)
   const [schoolOpen, setSchoolOpen] = useState(false)
   const [dragging, setDragging] = useState(false)
@@ -210,7 +217,15 @@ export function DataWorkspace({
         {project.sources.length === 0 ? (
           <EmptyData onUpload={() => input.current?.click()} onSchool={() => setSchoolOpen(true)} />
         ) : current ? (
-          <SourceView key={current.id} project={project} source={current} onProject={onProject} notify={notify} onDeleted={() => setSelected('links')} />
+          <SourceView
+            key={current.id}
+            project={project}
+            source={current}
+            onProject={onProject}
+            notify={notify}
+            onDeleted={() => setSelected('links')}
+            initialQuery={focus?.source === current.id ? focus.query : undefined}
+          />
         ) : (
           <Connections project={project} meta={meta} readiness={readiness} onProject={onProject} notify={notify} onOpenSource={setSelected} onDesign={onDesign} />
         )}

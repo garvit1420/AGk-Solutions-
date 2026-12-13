@@ -6,7 +6,7 @@ import { Select } from '@/components/common'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-import { assetUrl, deleteSource, patchProject, replaceSource, updateSource, useSourceRecords } from '../api'
+import { assetUrl, deleteSource, patchProject, replaceSource, updateSource, updateSourceCell, useSourceRecords } from '../api'
 import { sampleText } from '../fields'
 import type { DataSource, Project, SourceColumn } from '../types'
 import { sourceIcon } from './sourceIcon'
@@ -45,18 +45,21 @@ export function SourceView({
   onProject,
   notify,
   onDeleted,
+  initialQuery,
 }: {
   project: Project
   source: DataSource
   onProject: (p: Project) => void
   notify: (t: string) => void
   onDeleted: () => void
+  initialQuery?: string
 }) {
   const [offset, setOffset] = useState(0)
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery ?? '')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
   const [picked, setPicked] = useState<Set<number>>(new Set())
+  const [editing, setEditing] = useState<{ row: number; column: string } | null>(null)
   const replaceInput = useRef<HTMLInputElement>(null)
   const client = useQueryClient()
   useEffect(() => {
@@ -131,6 +134,15 @@ export function SourceView({
       if (next.has(row)) next.delete(row)
       else next.add(row)
       return next
+    })
+
+  const saveCell = (row: number, column: string, value: string) =>
+    act('cell', async () => {
+      const result = await updateSourceCell(source.id, row, column, value)
+      onProject(result.project)
+      setEditing(null)
+      void client.invalidateQueries({ queryKey: ['documents', 'source', source.id] })
+      notify('Saved. Generate again to refresh any document built from this row.')
     })
 
   const makePrimary = () =>
@@ -378,11 +390,38 @@ export function SourceView({
                         <input type="checkbox" aria-label={`Select row ${String(r._row)}`} checked={picked.has(Number(r._row))} onChange={() => togglePicked(Number(r._row))} />
                       </td>
                       <td className="px-3 py-1.5 text-xs text-muted-foreground tabular-nums">{String(r._row ?? '')}</td>
-                      {columns.map((c) => (
-                        <td key={c.key} className="max-w-64 truncate px-3 py-1.5 whitespace-nowrap">
-                          {r[c.key] === null || r[c.key] === undefined || r[c.key] === '' ? <span className="text-muted-foreground/50">—</span> : sampleText(r[c.key])}
-                        </td>
-                      ))}
+                      {columns.map((c) => {
+                        const row = Number(r._row)
+                        const isEditing = editing?.row === row && editing.column === c.key
+                        if (isEditing) {
+                          return (
+                            <td key={c.key} className="px-1.5 py-1">
+                              <input
+                                autoFocus
+                                aria-label={`Edit ${c.label}, row ${row}`}
+                                defaultValue={r[c.key] === null || r[c.key] === undefined ? '' : String(r[c.key])}
+                                disabled={busy === 'cell'}
+                                className="h-7 w-full min-w-24 rounded-md border px-1.5 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                                onBlur={(e) => void saveCell(row, c.key, e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter') e.currentTarget.blur()
+                                  if (e.key === 'Escape') setEditing(null)
+                                }}
+                              />
+                            </td>
+                          )
+                        }
+                        return (
+                          <td
+                            key={c.key}
+                            className={cn('max-w-64 truncate px-3 py-1.5 whitespace-nowrap', c.kind !== 'image' && 'cursor-text hover:bg-muted/60')}
+                            title={c.kind !== 'image' ? 'Double-click to edit' : undefined}
+                            onDoubleClick={() => c.kind !== 'image' && setEditing({ row, column: c.key })}
+                          >
+                            {r[c.key] === null || r[c.key] === undefined || r[c.key] === '' ? <span className="text-muted-foreground/50">—</span> : sampleText(r[c.key])}
+                          </td>
+                        )
+                      })}
                     </tr>
                   ))}
                 </tbody>

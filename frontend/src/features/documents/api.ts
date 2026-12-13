@@ -205,6 +205,15 @@ export function deleteSource(sourceId: number) {
   )
 }
 
+export function updateSourceCell(sourceId: number, row: number, column: string, value: unknown) {
+  return serial(() =>
+    apiFetch<{ source: DataSource; project: Project }>(`/documents/sources/${sourceId}/cell/`, {
+      method: 'PATCH',
+      body: { row, column, value },
+    }),
+  )
+}
+
 export interface ErpSyncResult {
   dry_run: boolean
   target: 'students' | 'subject_marks'
@@ -271,6 +280,18 @@ export function generate(projectId: number) {
 export function approveRun(runId: number, body: { approved?: boolean; ready_only?: boolean }) {
   return serial(() =>
     apiFetch<RunSummary>(`/documents/runs/${runId}/approve/`, { method: 'POST', body }),
+  )
+}
+
+export function excludeDocument(docId: number, excluded: boolean) {
+  return serial(() =>
+    apiFetch<DocBrief>(`/documents/documents/${docId}/exclude/`, { method: 'POST', body: { excluded } }),
+  )
+}
+
+export function runDiscrepancyCheck(runId: number) {
+  return serial(() =>
+    apiFetch<RunSummary>(`/documents/runs/${runId}/review/`, { method: 'POST' }),
   )
 }
 

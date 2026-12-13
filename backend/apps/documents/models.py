@@ -183,6 +183,7 @@ class GeneratedDocument(TenantModel):
     attributes = models.JSONField(default=dict, help_text="Each attribute used, with value and provenance.")
     links = models.JSONField(default=dict, help_text="Which record of each source this document was built from.")
     approved = models.BooleanField(default=False)
+    excluded = models.BooleanField(default=False, help_text="Left out of batch print, export and approval, without deleting it.")
 
     class Meta:
         ordering = ["run", "index"]

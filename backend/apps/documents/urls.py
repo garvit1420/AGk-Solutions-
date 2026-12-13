@@ -20,9 +20,12 @@ urlpatterns = [
     path("sources/<int:pk>/", api.SourceDetailView.as_view(), name="documents-source"),
     path("sources/<int:pk>/export/", api.SourceExportView.as_view(), name="documents-source-export"),
     path("sources/<int:pk>/replace/", api.SourceReplaceView.as_view(), name="documents-source-replace"),
+    path("sources/<int:pk>/cell/", api.SourceCellView.as_view(), name="documents-source-cell"),
     path("runs/<int:pk>/", api.RunDetailView.as_view(), name="documents-run"),
     path("runs/<int:pk>/documents/", api.RunDocumentsView.as_view(), name="documents-run-documents"),
     path("runs/<int:pk>/approve/", api.ApproveRunView.as_view(), name="documents-run-approve"),
     path("runs/<int:pk>/export/", api.RunExportView.as_view(), name="documents-run-export"),
+    path("runs/<int:pk>/review/", api.RunReviewView.as_view(), name="documents-run-review"),
     path("documents/<int:pk>/approve/", api.ApproveDocumentView.as_view(), name="documents-doc-approve"),
+    path("documents/<int:pk>/exclude/", api.ExcludeDocumentView.as_view(), name="documents-doc-exclude"),
 ]

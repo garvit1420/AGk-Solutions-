@@ -6,9 +6,12 @@ import {
   AlertTriangle,
   Award,
   BadgeCheck,
+  Ban,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   CircleSlash,
+  Database,
   Download,
   FileStack,
   Info,
@@ -24,11 +27,29 @@ import {
 import { Button, buttonVariants } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 
-import { approveDocument, approveRun, keys, useRun, useRunDocuments, useRuns } from '../api'
+import { approveDocument, approveRun, excludeDocument, keys, runDiscrepancyCheck, useRun, useRunDocuments, useRuns } from '../api'
 import { MM_TO_PX, DocumentPage } from '../render/DocumentPage'
 import { allElements, sideView } from '../render/sides'
 import { refLabel, sampleText, sourceById } from '../fields'
-import type { DocBrief, DocFull, DocStatus, Project, RunDetail, Template } from '../types'
+import type { DocBrief, DocFull, DocStatus, Issue, Project, RunDetail, Template } from '../types'
+
+/** Codes this many sources already attach, or can be traced to one through the
+ * issue's element binding: these are fixed in Data & links, not the design. */
+const DATA_SOURCED_CODES = new Set(['identity_missing', 'identity_duplicate', 'link_key_blank', 'link_missing', 'link_ambiguous'])
+
+function issueTarget(issue: Issue, template: Template, identity: string): { source: number; query?: string } | null {
+  if (issue.source && DATA_SOURCED_CODES.has(issue.code)) {
+    const id = Number(issue.source)
+    return Number.isFinite(id) ? { source: id, query: identity || undefined } : null
+  }
+  if (issue.code.startsWith('value_') && issue.element) {
+    const el = allElements(template).find((e) => e.id === issue.element)
+    const ref = el?.bind || Object.values(el?.tokens ?? {}).find(Boolean)
+    const sourceId = ref && !ref.startsWith('calc.') && !ref.startsWith('sys.') ? Number(ref.split('.')[0]) : NaN
+    return Number.isFinite(sourceId) ? { source: sourceId, query: identity || undefined } : null
+  }
+  return null
+}
 
 const STATUS: Record<DocStatus, { label: string; dot: string; chip: string; help: string }> = {
   ready: { label: 'Ready', dot: 'bg-emerald-500', chip: 'bg-emerald-50 text-emerald-800 ring-emerald-200', help: 'Every required field was filled from the sources.' },
@@ -37,7 +58,7 @@ const STATUS: Record<DocStatus, { label: string; dot: string; chip: string; help
   blocked: { label: 'Blocked', dot: 'bg-red-500', chip: 'bg-red-50 text-red-800 ring-red-200', help: 'Its identifier is blank or shared, or several records matched it, so information from other sources was not attached. It cannot be approved or printed.' },
 }
 
-type Filter = 'all' | DocStatus
+type Filter = 'all' | DocStatus | 'excluded'
 
 export function DraftsWorkspace({
   project,
@@ -45,11 +66,13 @@ export function DraftsWorkspace({
   onRun,
   onGenerate,
   onDesign,
+  onOpenData,
   notify,
 }: {
   project: Project
   runParam: string | null
   onRun: (id: number) => void
+  onOpenData: (source: number, query?: string) => void
   onGenerate: () => void
   onDesign: () => void
   notify: (t: string) => void
@@ -97,6 +120,7 @@ export function DraftsWorkspace({
       onRun={onRun}
       onGenerate={onGenerate}
       onDesign={onDesign}
+      onOpenData={onOpenData}
       notify={notify}
     />
   )
@@ -109,6 +133,7 @@ function RunView({
   onRun,
   onGenerate,
   onDesign,
+  onOpenData,
   notify,
 }: {
   project: Project
@@ -117,6 +142,7 @@ function RunView({
   onRun: (id: number) => void
   onGenerate: () => void
   onDesign: () => void
+  onOpenData: (source: number, query?: string) => void
   notify: (t: string) => void
 }) {
   const client = useQueryClient()
@@ -125,7 +151,11 @@ function RunView({
   const docs = run.documents
   const visible = useMemo(() => {
     const q = query.trim().toLowerCase()
-    return docs.filter((d) => (filter === 'all' || d.status === filter) && (!q || `${d.identity} ${d.title}`.toLowerCase().includes(q)))
+    return docs.filter(
+      (d) =>
+        (filter === 'all' || (filter === 'excluded' ? d.excluded : d.status === filter)) &&
+        (!q || `${d.identity} ${d.title}`.toLowerCase().includes(q)),
+    )
   }, [docs, filter, query])
   const [selectedId, setSelectedId] = useState<number | null>(() => (docs.find((d) => d.status !== 'ready') ?? docs[0])?.id ?? null)
   const selected = docs.find((d) => d.id === selectedId) ?? null
@@ -190,9 +220,34 @@ function RunView({
     }
   }
 
+  async function toggleExclude(d: DocBrief) {
+    try {
+      await excludeDocument(d.id, !d.excluded)
+      refresh()
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not change.')
+    }
+  }
+
+  const [checking, setChecking] = useState(false)
+  async function runCheck() {
+    setChecking(true)
+    try {
+      const result = await runDiscrepancyCheck(run.id)
+      refresh()
+      const n = result.review?.finding_count ?? 0
+      notify(n ? `Discrepancy check: ${n} finding${n === 1 ? '' : 's'}.` : 'Discrepancy check: no findings.')
+    } catch (e) {
+      notify(e instanceof Error ? e.message : 'Could not run the discrepancy check.')
+    } finally {
+      setChecking(false)
+    }
+  }
+
   const printUrl = (params: Record<string, string>) => `/studio/${project.id}/print?${new URLSearchParams({ run: String(run.id), ...params })}`
-  const counts: Record<Filter, number> = { all: docs.length, ...run.summary } as Record<Filter, number>
-  const printable = run.summary.ready + run.summary.needs_review
+  const excludedCount = docs.filter((d) => d.excluded).length
+  const counts: Record<Filter, number> = { all: docs.length, excluded: excludedCount, ...run.summary } as Record<Filter, number>
+  const printable = docs.filter((d) => !d.excluded && (d.status === 'ready' || d.status === 'needs_review')).length
 
   return (
     <div className="grid h-full grid-cols-[320px_minmax(0,1fr)_340px]">
@@ -215,7 +270,7 @@ function RunView({
             {run.status === 'approved' && <BadgeCheck className="size-5 text-emerald-600" aria-label="Approved" />}
           </div>
           <div className="flex flex-wrap gap-1">
-            {(['all', 'ready', 'needs_review', 'incomplete', 'blocked'] as Filter[]).map((f) =>
+            {(['all', 'ready', 'needs_review', 'incomplete', 'blocked', 'excluded'] as Filter[]).map((f) =>
               f !== 'all' && counts[f] === 0 ? null : (
                 <button
                   key={f}
@@ -227,8 +282,8 @@ function RunView({
                     filter === f ? 'bg-foreground text-background ring-foreground' : 'ring-border hover:bg-muted',
                   )}
                 >
-                  {f !== 'all' && <span className={cn('size-1.5 rounded-full', STATUS[f].dot)} />}
-                  {f === 'all' ? 'All' : STATUS[f].label} {counts[f]}
+                  {f !== 'all' && f !== 'excluded' && <span className={cn('size-1.5 rounded-full', STATUS[f].dot)} />}
+                  {f === 'all' ? 'All' : f === 'excluded' ? 'Excluded' : STATUS[f].label} {counts[f]}
                 </button>
               ),
             )}
@@ -245,7 +300,11 @@ function RunView({
               <button
                 type="button"
                 onClick={() => setSelectedId(d.id)}
-                className={cn('flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left', d.id === selectedId ? 'bg-primary/10' : 'hover:bg-muted')}
+                className={cn(
+                  'flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left',
+                  d.id === selectedId ? 'bg-primary/10' : 'hover:bg-muted',
+                  d.excluded && 'opacity-50',
+                )}
               >
                 <span className="w-7 text-right text-[11px] text-muted-foreground tabular-nums">{d.index}</span>
                 <span className={cn('size-2 shrink-0 rounded-full', STATUS[d.status].dot)} title={STATUS[d.status].label} />
@@ -254,6 +313,7 @@ function RunView({
                   <span className="block truncate text-[11px] text-muted-foreground">
                     {d.identity || 'No identifier'}
                     {d.errors + d.warnings > 0 && ` · ${d.errors + d.warnings} problem${d.errors + d.warnings === 1 ? '' : 's'}`}
+                    {d.excluded && ' · Excluded'}
                   </span>
                 </span>
                 {d.approved && <BadgeCheck className="size-4 text-emerald-600" aria-label="Approved" />}
@@ -272,7 +332,7 @@ function RunView({
               The design or information has changed since these drafts were made.
             </Banner>
           )}
-          <ReviewBanner run={run} />
+          <DiscrepancyPanel run={run} docs={docs} onSelectDoc={setSelectedId} />
           {(run.unmatched?.length ?? 0) > 0 && (
             <Banner tone="info" icon={<Info />}>
               {run.unmatched.map((u) => `${u.count} row${u.count === 1 ? '' : 's'} of ${run.sources.find((s) => String(s.id) === u.source)?.name ?? 'a source'} matched no document`).join(' · ')}
@@ -306,6 +366,9 @@ function RunView({
             <a className={buttonVariants({ variant: 'outline', size: 'sm' })} href={`/api/documents/runs/${run.id}/export/`}>
               <Download /> Spreadsheet
             </a>
+            <Button variant="outline" size="sm" disabled={checking || stale} title={stale ? 'Generate again first' : 'Scan this batch for discrepancies across linked sources'} onClick={() => void runCheck()}>
+              {checking ? <Loader2 className="animate-spin" /> : <ShieldQuestion />} Run discrepancy check
+            </Button>
             {run.status === 'approved' ? (
               <Button variant="secondary" size="sm" disabled={busy} onClick={() => void approveRun(run.id, { approved: false }).then(refresh)}>
                 Withdraw approval
@@ -349,7 +412,18 @@ function RunView({
 
       {/* details */}
       <aside className="min-h-0 overflow-x-hidden overflow-y-auto border-l bg-background">
-        {selected && <Details project={project} brief={selected} doc={doc} run={run} onToggle={() => void toggleDoc(selected)} onDesign={onDesign} />}
+        {selected && (
+          <Details
+            project={project}
+            brief={selected}
+            doc={doc}
+            run={run}
+            onToggle={() => void toggleDoc(selected)}
+            onExclude={() => void toggleExclude(selected)}
+            onDesign={onDesign}
+            onOpenData={onOpenData}
+          />
+        )}
       </aside>
     </div>
   )
@@ -370,17 +444,19 @@ function Banner({ tone, icon, children, action }: { tone: 'warn' | 'info' | 'neu
   )
 }
 
-/** Says plainly whether a discrepancy review ran; it never implies a check that did not happen. */
-function ReviewBanner({ run }: { run: RunDetail }) {
+/** Expandable discrepancy results panel — shows all findings across the batch. */
+function DiscrepancyPanel({
+  run,
+  docs,
+  onSelectDoc,
+}: {
+  run: RunDetail
+  docs: DocBrief[]
+  onSelectDoc: (id: number) => void
+}) {
+  const [open, setOpen] = useState(false)
   const review = run.review ?? { state: 'not_connected' }
-  if (review.state === 'completed') {
-    const n = review.finding_count ?? 0
-    return (
-      <Banner tone={n ? 'warn' : 'info'} icon={<ShieldQuestion />}>
-        Discrepancy review ({(review.engines ?? []).join(', ') || 'connected engine'}): {n ? `${n} finding${n === 1 ? '' : 's'}, shown with each document.` : 'no findings.'}
-      </Banner>
-    )
-  }
+
   if (review.state === 'failed') {
     return (
       <Banner tone="warn" icon={<AlertTriangle />}>
@@ -388,10 +464,85 @@ function ReviewBanner({ run }: { run: RunDetail }) {
       </Banner>
     )
   }
+
+  if (review.state !== 'completed') {
+    return (
+      <Banner tone="neutral" icon={<ShieldQuestion />}>
+        Checked by generation safeguards only (missing, duplicate and ambiguous records, empty required fields). Not yet reviewed for discrepancies.
+      </Banner>
+    )
+  }
+
+  const n = review.finding_count ?? 0
+  const batchFindings = review.batch_findings ?? []
+  // Collect per-document findings from docs that have them loaded (brief has errors/warnings counts)
+  const docsWithFindings = docs.filter((d) => d.errors + d.warnings > 0)
+
   return (
-    <Banner tone="neutral" icon={<ShieldQuestion />}>
-      Checked by generation safeguards only (missing, duplicate and ambiguous records, empty required fields). Not yet reviewed for discrepancies.
-    </Banner>
+    <div className={cn('rounded-xl ring-1 text-sm', n ? 'bg-violet-50 ring-violet-200 text-violet-950' : 'bg-sky-50 ring-sky-200 text-sky-950')}>
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        className="flex w-full items-center gap-3 px-4 py-2.5"
+      >
+        <ShieldQuestion className="size-4 shrink-0" />
+        <span className="flex-1 text-left">
+          Discrepancy check complete — {n ? `${n} finding${n === 1 ? '' : 's'} found` : 'no findings'}.
+          {docsWithFindings.length > 0 && ` ${docsWithFindings.length} document${docsWithFindings.length === 1 ? '' : 's'} flagged.`}
+        </span>
+        <ChevronDown className={cn('size-4 shrink-0 transition-transform', open && 'rotate-180')} />
+      </button>
+
+      {open && (
+        <div className="border-t border-violet-200/60 px-4 py-3 grid gap-4">
+          {batchFindings.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider opacity-60">Batch-level findings</p>
+              <ul className="grid gap-1.5">
+                {batchFindings.map((f, i) => (
+                  <li key={i} className="rounded-lg bg-white/60 px-3 py-2 text-xs">
+                    <p className="font-medium">{f.message}</p>
+                    {f.evidence?.map((ev, k) => (
+                      <p key={k} className="mt-0.5 opacity-70">
+                        {run.sources.find((s) => String(s.id) === ev.source)?.name ?? ev.source}
+                        {ev.row ? `, row ${ev.row}` : ''}
+                        {ev.column ? ` · ${ev.column}` : ''}{ev.value !== undefined && ev.value !== null ? `: ${ev.value}` : ''}
+                      </p>
+                    ))}
+                    <p className="mt-0.5 text-[10px] opacity-50">{f.engine}</p>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {docsWithFindings.length > 0 && (
+            <div>
+              <p className="mb-2 text-xs font-semibold uppercase tracking-wider opacity-60">Documents flagged</p>
+              <ul className="grid gap-1">
+                {docsWithFindings.map((d) => (
+                  <li key={d.id}>
+                    <button
+                      type="button"
+                      onClick={() => { onSelectDoc(d.id); setOpen(false) }}
+                      className="flex w-full items-center gap-2 rounded-lg px-3 py-1.5 text-left text-xs hover:bg-white/60"
+                    >
+                      <span className={cn('size-2 shrink-0 rounded-full', STATUS[d.status].dot)} />
+                      <span className="flex-1 font-medium">{d.title || d.identity || `Document ${d.index}`}</span>
+                      <span className="opacity-60">{d.errors + d.warnings} problem{d.errors + d.warnings === 1 ? '' : 's'} · click to view</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {batchFindings.length === 0 && docsWithFindings.length === 0 && (
+            <p className="text-xs opacity-70">The engine found no structural, cross-source, relationship or statistical anomalies in this batch.</p>
+          )}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -428,7 +579,25 @@ export function FitPage({ template, children, max = 2.5 }: { template: Template;
   )
 }
 
-function Details({ project, brief, doc, run, onToggle, onDesign }: { project: Project; brief: DocBrief; doc: DocFull | undefined; run: RunDetail; onToggle: () => void; onDesign: () => void }) {
+function Details({
+  project,
+  brief,
+  doc,
+  run,
+  onToggle,
+  onExclude,
+  onDesign,
+  onOpenData,
+}: {
+  project: Project
+  brief: DocBrief
+  doc: DocFull | undefined
+  run: RunDetail
+  onToggle: () => void
+  onExclude: () => void
+  onDesign: () => void
+  onOpenData: (source: number, query?: string) => void
+}) {
   const status = STATUS[brief.status]
   const sourceName = (id: string) => run.sources.find((s) => String(s.id) === id)?.name ?? (id === 'calc' ? 'Computed' : id === 'sys' ? 'System' : 'Source')
   const attributes = Object.entries(doc?.attributes ?? {})
@@ -448,37 +617,61 @@ function Details({ project, brief, doc, run, onToggle, onDesign }: { project: Pr
               <BadgeCheck className="size-3.5" /> Approved
             </span>
           )}
+          {brief.excluded && (
+            <span className="flex items-center gap-1 text-xs font-medium text-muted-foreground">
+              <Ban className="size-3.5" /> Excluded
+            </span>
+          )}
         </div>
         <p className="mt-1.5 text-xs text-muted-foreground">{status.help}</p>
-        <Button variant={brief.approved ? 'outline' : 'default'} size="sm" className="mt-3 w-full" disabled={brief.status === 'blocked' && !brief.approved} onClick={onToggle}>
+        <Button variant={brief.approved ? 'outline' : 'default'} size="sm" className="mt-3 w-full" disabled={brief.status === 'blocked' && !brief.approved || brief.excluded} onClick={onToggle}>
           <BadgeCheck /> {brief.approved ? 'Withdraw approval' : 'Approve this document'}
         </Button>
+        <Button variant="outline" size="sm" className="mt-1.5 w-full" onClick={onExclude}>
+          <Ban /> {brief.excluded ? 'Include it in the batch again' : 'Exclude from the batch'}
+        </Button>
+        {brief.excluded && <p className="mt-1 text-[11px] text-muted-foreground">Left out of batch print, export and approval. Still here, not deleted.</p>}
       </div>
 
       {doc && doc.issues.length > 0 && (
         <section>
           <h4 className="mb-1.5 text-xs font-semibold tracking-wider text-muted-foreground uppercase">Problems</h4>
           <ul className="grid gap-1.5">
-            {doc.issues.map((i, n) => (
-              <li
-                key={n}
-                className={cn(
-                  'flex gap-2 rounded-lg px-2.5 py-2 text-xs',
-                  i.severity === 'error' ? 'bg-red-50 text-red-900' : i.severity === 'warning' ? 'bg-amber-50 text-amber-950' : 'bg-muted text-muted-foreground',
-                )}
-              >
-                {i.severity === 'error' ? <CircleSlash className="mt-px size-3.5 shrink-0" /> : <AlertTriangle className="mt-px size-3.5 shrink-0" />}
-                <span>
-                  {i.message}
-                  {elementName(i.element) && <span className="block opacity-70">On “{elementName(i.element)}”</span>}
-                  {i.row && <span className="block opacity-70">Row {i.row}</span>}
-                </span>
-              </li>
-            ))}
+            {doc.issues.map((i, n) => {
+              const target = issueTarget(i, run.template, brief.identity)
+              return (
+                <li
+                  key={n}
+                  className={cn(
+                    'flex gap-2 rounded-lg px-2.5 py-2 text-xs',
+                    i.severity === 'error' ? 'bg-red-50 text-red-900' : i.severity === 'warning' ? 'bg-amber-50 text-amber-950' : 'bg-muted text-muted-foreground',
+                  )}
+                >
+                  {i.severity === 'error' ? <CircleSlash className="mt-px size-3.5 shrink-0" /> : <AlertTriangle className="mt-px size-3.5 shrink-0" />}
+                  <span className="min-w-0 flex-1">
+                    {i.message}
+                    {elementName(i.element) && <span className="block opacity-70">On “{elementName(i.element)}”</span>}
+                    {i.row && <span className="block opacity-70">Row {i.row}</span>}
+                    <button
+                      type="button"
+                      className="mt-1 flex items-center gap-1 font-medium text-primary hover:underline"
+                      onClick={() => (target ? onOpenData(target.source, target.query) : onDesign())}
+                    >
+                      {target ? (
+                        <>
+                          <Database className="size-3" /> Fix in Data & links
+                        </>
+                      ) : (
+                        <>
+                          <PenTool className="size-3" /> Fix in the design
+                        </>
+                      )}
+                    </button>
+                  </span>
+                </li>
+              )
+            })}
           </ul>
-          <Button variant="ghost" size="sm" className="mt-1.5" onClick={onDesign}>
-            <PenTool /> Fix in the design
-          </Button>
         </section>
       )}
 

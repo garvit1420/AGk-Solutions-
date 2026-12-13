@@ -108,6 +108,7 @@ function Studio({ project, meta }: { project: Project; meta: StudioMeta }) {
   }
   const [search, setSearch] = useSearchParams()
   const mode: Mode = params['*'] === 'data' ? 'data' : params['*']?.startsWith('drafts') ? 'drafts' : 'design'
+  const [dataFocus, setDataFocus] = useState<{ source: number; query?: string } | null>(null)
   const writeCache = useProjectCache(project.id)
 
   // The cached project follows every save, so reopening the studio starts
@@ -357,7 +358,7 @@ function Studio({ project, meta }: { project: Project; meta: StudioMeta }) {
 
       {mode === 'data' && (
         <div className="min-h-0 flex-1">
-          <DataWorkspace project={project} meta={meta} readiness={readiness.data} onProject={writeCache} notify={notify} onDesign={() => goMode('design')} />
+          <DataWorkspace project={project} meta={meta} readiness={readiness.data} onProject={writeCache} notify={notify} onDesign={() => goMode('design')} focus={dataFocus} />
         </div>
       )}
 
@@ -369,6 +370,10 @@ function Studio({ project, meta }: { project: Project; meta: StudioMeta }) {
             onRun={(runId) => setSearch({ run: String(runId) }, { replace: true })}
             onGenerate={() => setReadyOpen(true)}
             onDesign={() => goMode('design')}
+            onOpenData={(source, query) => {
+              setDataFocus({ source, query })
+              goMode('data')
+            }}
             notify={notify}
           />
         </div>

@@ -317,6 +317,7 @@ export interface DocBrief {
   status: DocStatus
   primary_row: number
   approved: boolean
+  excluded: boolean
   errors: number
   warnings: number
   findings: number
