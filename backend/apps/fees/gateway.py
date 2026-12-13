@@ -72,6 +72,8 @@ class RazorpayGateway:
             raise ImproperlyConfigured(
                 "PAYMENT_GATEWAY is 'razorpay' but RAZORPAY_KEY_ID / RAZORPAY_KEY_SECRET are not set."
             )
+        if settings.DEBUG and not self.key_id.startswith("rzp_test_"):
+            raise ImproperlyConfigured("Only rzp_test_ keys may be used while DEBUG is on.")
 
     def _request(self, method, path, payload=None):
         token = base64.b64encode(f"{self.key_id}:{self.key_secret}".encode()).decode()

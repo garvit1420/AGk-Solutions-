@@ -72,7 +72,7 @@ export function ExamsPage() {
                 teacherClasses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.label}
-                    {c.mine ? ' (my class)' : ''}
+                    {c.mine ? ' (my section)' : ''}
                   </option>
                 ))
               ) : (
@@ -81,7 +81,7 @@ export function ExamsPage() {
                   {orderedSections.map((s) => (
                     <option key={s.id} value={s.id}>
                       {s.class_name} - {s.name}
-                      {ownSections.has(s.id) ? ' (my class)' : ''}
+                      {ownSections.has(s.id) ? ' (my section)' : ''}
                     </option>
                   ))}
                 </>
@@ -124,7 +124,7 @@ export function ExamsPage() {
                         No papers are assigned to you for this term.{' '}
                         {user.role !== 'principal' && user.role !== 'admin' && (
                           <Link to="/my-classes" className="font-medium text-foreground underline">
-                            Choose the classes you teach
+                            Choose the sections you teach
                           </Link>
                         )}
                       </>

@@ -1,7 +1,7 @@
 import { type FormEvent, useState } from 'react'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, KeyRound, Loader2 } from 'lucide-react'
-import { useNavigate } from 'react-router'
+import { Navigate, useNavigate } from 'react-router'
 
 import { Logo } from '@/components/Logo'
 import { Alert, AlertDescription } from '@/components/ui/alert'
@@ -43,6 +43,9 @@ export function ChangePasswordPage() {
     },
   })
 
+  // Parents share the student login, so only the college office may reset it.
+  if (user.role === 'student') return <Navigate to="/student" replace />
+
   const mismatch = confirm !== '' && next !== confirm
   const fieldErrors = change.error instanceof ApiError ? change.error.fieldErrors : {}
   const messages = [...(fieldErrors.current_password ?? []), ...(fieldErrors.new_password ?? [])]
@@ -70,7 +73,7 @@ export function ChangePasswordPage() {
         </h1>
         <p className="mt-1.5 text-sm text-muted-foreground">
           {user.must_change_password
-            ? 'The school gave you a temporary password. Choose a new one to continue.'
+            ? 'The college gave you a temporary password. Choose a new one to continue.'
             : 'Use at least 10 characters, and not a common or all-numeric password.'}
         </p>
 

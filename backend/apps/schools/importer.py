@@ -31,7 +31,7 @@ HEADERS = [
     "Last Name",
     "Gender (M/F/O)",
     "Date of Birth (DD/MM/YYYY)",
-    "Class (1-12)",
+    "Semester (1-12)",
     "Section",
     "Roll No (optional)",
     "Guardian Name",
@@ -42,9 +42,9 @@ HEADERS = [
 INSTRUCTIONS = [
     "Student list. One row per student. Fill the sheet and upload it on the Students page.",
     "",
-    "Required: Admission No, First Name, Class, Section.",
-    "Admission No must be unique in the school. A student already on record is rejected.",
-    "Class is a number from 1 to 12. Section is a letter such as A. Both are created if new.",
+    "Required: Admission No, First Name, Semester, Section.",
+    "Admission No must be unique in the college. A student already on record is rejected.",
+    "Semester is a number from 1 to 12. Section is a letter such as A. Both are created if new.",
     "Roll No is optional: leave it empty and the next free roll number in the section is used.",
     "Date of Birth as DD/MM/YYYY or YYYY-MM-DD. Guardian Phone is a 10-digit mobile number.",
     "Do not rename or remove the column headings.",
@@ -115,9 +115,9 @@ def _text(value):
 
 def _parse_class(value):
     text = _text(value)
-    match = re.fullmatch(r"(?:class\s*)?(\d{1,2})", text, flags=re.IGNORECASE)
+    match = re.fullmatch(r"(?:(?:semester|sem|class)\s*)?(\d{1,2})", text, flags=re.IGNORECASE)
     if not match or not 1 <= int(match.group(1)) <= 12:
-        raise ValueError(f"'{text}' is not a class from 1 to 12.")
+        raise ValueError(f"'{text}' is not a semester from 1 to 12.")
     return int(match.group(1))
 
 
@@ -204,14 +204,14 @@ def parse_student_sheet(school, uploaded_file):
         "last": find_column(headers, "lastname", "last"),
         "gender": find_column(headers, "gender"),
         "dob": find_column(headers, "dateofbirth", "dob"),
-        "class": find_column(headers, "class"),
+        "class": find_column(headers, "semester", "class"),
         "section": find_column(headers, "section"),
         "roll": find_column(headers, "roll"),
         "guardian_name": find_column(headers, "guardianname"),
         "guardian_phone": find_column(headers, "guardianphone"),
         "guardian_email": find_column(headers, "guardianemail"),
     }
-    required = {"admission": "Admission No", "first": "First Name", "class": "Class", "section": "Section"}
+    required = {"admission": "Admission No", "first": "First Name", "class": "Semester", "section": "Section"}
     missing = [label for key, label in required.items() if columns[key] is None]
     if missing:
         result.error(1, ", ".join(missing), "Required column not found. Use the downloaded template.")
@@ -236,7 +236,7 @@ def parse_student_sheet(school, uploaded_file):
         elif len(admission) > 30:
             result.error(row_number, "Admission No", "Admission number is longer than 30 characters.")
         elif admission in existing_admissions:
-            result.error(row_number, "Admission No", f"'{admission}' is already a student of this school.")
+            result.error(row_number, "Admission No", f"'{admission}' is already a student of this college.")
         elif admission in seen_admissions:
             result.error(row_number, "Admission No", f"'{admission}' appears more than once in this sheet.")
         seen_admissions.add(admission)
@@ -252,7 +252,7 @@ def parse_student_sheet(school, uploaded_file):
         for key, column, parser in (
             ("gender", "Gender", _parse_gender),
             ("dob", "Date of Birth", _parse_date),
-            ("class", "Class", _parse_class),
+            ("class", "Semester", _parse_class),
             ("roll", "Roll No", _parse_roll),
             ("guardian_phone", "Guardian Phone", _parse_phone),
             ("guardian_email", "Guardian Email", _parse_email),
@@ -337,7 +337,7 @@ def import_student_sheet(school, uploaded_file, user):
     year = AcademicYear.objects.filter(school=school, is_current=True).first()
     if year is None:
         raise NoCurrentYear(
-            "This school has no current academic year. Create one before adding students."
+            "This college has no current academic year. Create one before adding students."
         )
 
     parsed, result = parse_student_sheet(school, uploaded_file)

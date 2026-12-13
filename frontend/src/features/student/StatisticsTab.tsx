@@ -2,7 +2,7 @@ import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from 'react-router'
 
-import { ErrorAlert, PageHeader, Select } from '@/components/common'
+import { ErrorAlert, Select } from '@/components/common'
 import { Badge } from '@/components/ui/badge'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -10,18 +10,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { ApiError, apiFetch } from '@/lib/api'
 import type { MyStats, Topper } from '@/types/college'
 import { Histogram } from './Histogram'
-
-function StatCard({ label, value, sub }: { label: string; value: string; sub?: string }) {
-  return (
-    <Card>
-      <CardContent>
-        <div className="text-sm text-muted-foreground">{label}</div>
-        <div className="mt-1 text-2xl font-semibold tabular-nums">{value}</div>
-        {sub && <div className="mt-1 text-xs text-muted-foreground">{sub}</div>}
-      </CardContent>
-    </Card>
-  )
-}
+import { StatCard } from './StatCard'
 
 /** Marks only: nothing about who scored them. */
 function TopperRow({ label, topper }: { label: string; topper: Topper }) {
@@ -35,7 +24,8 @@ function TopperRow({ label, topper }: { label: string; topper: Topper }) {
   )
 }
 
-export function StudentDashboardPage() {
+/** Rank, percentile and spread: the second tab of the results page. */
+export function StatisticsTab() {
   const [term, setTerm] = useState<number | null>(null)
   const terms = useQuery({
     queryKey: ['my-terms'],
@@ -51,25 +41,20 @@ export function StudentDashboardPage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader
-        title="My results"
-        description={s?.term.name}
-        actions={
-          (terms.data?.results.length ?? 0) > 1 && (
-            <Select
-              aria-label="Term"
-              value={term ?? terms.data?.results[0]?.id}
-              onChange={(e) => setTerm(Number(e.target.value))}
-            >
-              {terms.data?.results.map((t) => (
-                <option key={t.id} value={t.id}>
-                  {t.name}
-                </option>
-              ))}
-            </Select>
-          )
-        }
-      />
+      {(terms.data?.results.length ?? 0) > 1 && (
+        <Select
+          aria-label="Term"
+          className="justify-self-start"
+          value={term ?? terms.data?.results[0]?.id}
+          onChange={(e) => setTerm(Number(e.target.value))}
+        >
+          {terms.data?.results.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.name}
+            </option>
+          ))}
+        </Select>
+      )}
 
       {noResult ? (
         <Card>

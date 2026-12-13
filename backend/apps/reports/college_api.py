@@ -16,15 +16,21 @@ from apps.audit.models import AuditLog
 from apps.core.settings_registry import get_setting
 from apps.core.tenancy import school_of
 from apps.exams.models import Exam, MarkEntry
+from apps.fees.services import total_outstanding
+from apps.fees.student_api import current_enrolment
 from apps.schools.models import Enrolment
 
 from .models import TermResult
-from .services import stats
+from .services import stats, tabulation
 
 
 def visible_results(request):
     """The signed-in student's results that they are allowed to see."""
     school = school_of(request)
+    if get_setting(school, "fees.block_results") and get_setting(school, "feature.fees"):
+        enrolment = current_enrolment(request.student)
+        if enrolment and total_outstanding(school, enrolment) > 0:
+            raise PermissionDenied("Your results are on hold until your fee dues are cleared.")
     results = TermResult.objects.filter(
         school=school, enrolment__student=request.student
     ).select_related("term", "school")
@@ -61,6 +67,33 @@ class MyStatsView(APIView):
 
     def get(self, request):
         return Response(stats.student_stats(_result_for_term(request), request.student))
+
+
+class MySemestersView(APIView):
+    permission_classes = [IsStudent]
+
+    def get(self, request):
+        return Response({"results": tabulation.semesters(visible_results(request))})
+
+
+class MyTabulationView(APIView):
+    """The marks table of one semester, with averages and open backlogs."""
+
+    permission_classes = [IsStudent]
+
+    def get(self, request):
+        raw = request.query_params.get("semester")
+        if raw and not raw.isdigit():
+            raise ValidationError({"semester": "Must be a semester number."})
+        sheet = tabulation.tabulation(
+            visible_results(request),
+            int(raw) if raw else None,
+            get_setting(school_of(request), "grading.backlog_counts_in_sgpa"),
+            get_setting(school_of(request), "queries.window_days"),
+        )
+        if sheet is None:
+            raise NotFound("No result is available yet.")
+        return Response(sheet)
 
 
 def my_subjects(student):

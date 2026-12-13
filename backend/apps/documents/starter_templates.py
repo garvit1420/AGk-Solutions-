@@ -15,6 +15,9 @@ edited exactly like an imported or blank one.
 
 import copy
 
+from apps.core.settings_registry import college_name
+from apps.schools.models import AcademicYear
+
 INDIGO_900 = "#1e1b4b"
 INDIGO_800 = "#312e81"
 INDIGO_700 = "#4338ca"
@@ -61,7 +64,7 @@ def pair(prefix, label, x, y, label_w, value_w, h, sample, role="variable", labe
 
 # -- back of an ID card ----------------------------------------------------------
 
-BACK_FIELDS = [("address", "Address", "14, Shastri Nagar, Jodhpur – 342003"), ("dob", "Date of birth", "12/05/2004"),
+BACK_FIELDS = [("address", "Address", "12 Example Road, Your City – 000000"), ("dob", "Date of birth", "12/05/2004"),
                ("phone", "Contact no.", "98290 12345"), ("email", "Email", "aarav@example.edu")]
 
 
@@ -92,19 +95,19 @@ def _back(width, height, accent, tint):
              "This card must be carried on campus and shown on request.\nReport its loss to the institute office at once.",
              fontSize=4.8, color=SLATE_500, valign="top", lineHeight=1.4),
         text("back-return", "Return address", margin, height - (7.6 if landscape else 11), inner, 5 if landscape else 8,
-             "If found, please return to: Sunrise Institute of Technology, Jodhpur – 342001",
+             "If found, please return to: {college}, {address}",
              fontSize=4.6, fontWeight=600, color=SLATE_900, align="center"),
         shape("back-stripe", "Back footer stripe", 0, height - 2.2, width, 2.2, background=accent),
     ]
     return {"background": "#ffffff", "elements": els}
 
 
-def back_layouts():
+def back_layouts(context=None):
     """Suggested backs for a card that does not have one yet."""
-    return {
+    return _fill({
         "portrait": {"width": 54, "height": 85.6, **_back(54, 85.6, INDIGO_800, "#e0e7ff")},
         "landscape": {"width": 85.6, "height": 54, **_back(85.6, 54, "#115e59", "#ccfbf1")},
-    }
+    }, context or FALLBACK)
 
 
 # -- ID card, portrait ---------------------------------------------------------
@@ -117,21 +120,21 @@ def _id_portrait():
         shape("deco1", "Decoration", 34, -12, 32, 32, kind="ellipse", background="rgba(255,255,255,0.09)"),
         shape("deco2", "Decoration", -9, 17, 20, 20, kind="ellipse", background="rgba(255,255,255,0.06)"),
         image("logo", "Institution logo", 4, 4, 9, 9, builtin="crest"),
-        text("inst", "Institution name", 15, 3.6, 36, 6, "Sunrise Institute of Technology",
+        text("inst", "Institution name", 15, 3.6, 36, 6, "{college}",
              fontSize=7, fontWeight=700, color="#ffffff", lineHeight=1.1),
-        text("place", "Institution address", 15, 9.6, 36, 3.4, "Jodhpur · Rajasthan", fontSize=5, color="#e0e7ff"),
+        text("place", "Institution address", 15, 9.6, 36, 3.4, "{place}", fontSize=5, color="#e0e7ff"),
         text("chip", "Card title", 15.5, 15, 23, 3.6, "STUDENT ID CARD", fontSize=4.6, fontWeight=700, align="center",
              color=INDIGO_800, background="#fbbf24", borderRadius=1.8, letterSpacing=0.6),
         image("photo", "Student photo", 16, 21, 22, 26.5, role="variable", builtin="avatar",
               borderRadius=2, borderWidth=0.7, borderColor="#ffffff", background="#eef2ff"),
         text("name", "Student name", 3, 49.5, 48, 5.5, "Aarav Sharma", role="variable", fontSize=9.5, fontWeight=700,
              color=INDIGO_900, align="center"),
-        text("course", "Programme", 3, 55, 48, 3.8, "B.Tech · Computer Science", role="variable", fontSize=6,
+        text("course", "Programme", 3, 55, 48, 3.8, "Programme · Branch", role="variable", fontSize=6,
              fontWeight=500, color=INDIGO_600, align="center"),
         shape("rule", "Divider", 12, 60.2, 30, 0.3, background="#e0e7ff"),
-        *pair("roll", "Roll No", 6, 61.8, 17, 27, 3.4, "CS21-045", label_style=lab, value_style=val),
+        *pair("roll", "Roll No", 6, 61.8, 17, 27, 3.4, "R-045", label_style=lab, value_style=val),
         *pair("sem", "Semester", 6, 65.6, 17, 27, 3.4, "7th", label_style=lab, value_style=val),
-        *pair("session", "Session", 6, 69.4, 17, 27, 3.4, None, label_style=lab, value_style=val, static_value="2026–27"),
+        *pair("session", "Session", 6, 69.4, 17, 27, 3.4, None, label_style=lab, value_style=val, static_value="{session}"),
         image("sign", "Principal's signature", 36, 73.1, 14, 4, builtin="signature"),
         text("sign-label", "Signature caption", 34, 77.1, 18, 2.6, "Principal", fontSize=4.3, color=SLATE_500, align="center"),
         shape("foot", "Footer band", 0, 80, 54, 5.6, background=INDIGO_800),
@@ -155,17 +158,17 @@ def _id_landscape():
               borderRadius=1.5, borderWidth=0.6, borderColor="#ffffff", background="#ccfbf1"),
         text("side-label", "Side caption", 0, 43, 26, 4, "STUDENT", fontSize=5.2, fontWeight=700, color="#ffffff",
              align="center", letterSpacing=1.2),
-        text("inst", "Institution name", 29, 3.5, 54, 5, "Sunrise Institute of Technology", fontSize=8, fontWeight=700,
+        text("inst", "Institution name", 29, 3.5, 54, 5, "{college}", fontSize=8, fontWeight=700,
              color=SLATE_900),
-        text("place", "Institution address", 29, 8.5, 54, 3.4, "Jodhpur · Rajasthan", fontSize=5.2, color=SLATE_500),
+        text("place", "Institution address", 29, 8.5, 54, 3.4, "{place}", fontSize=5.2, color=SLATE_500),
         text("chip", "Card title", 29, 12.8, 22, 3.6, "IDENTITY CARD", fontSize=4.6, fontWeight=700, align="center",
              color="#115e59", background="#ccfbf1", borderRadius=1.8, letterSpacing=0.6),
         text("name", "Student name", 29, 18.5, 54, 5.5, "Aarav Sharma", role="variable", fontSize=9, fontWeight=700,
              color=SLATE_900),
-        *pair("roll", "Roll No", 29, 25.5, 16, 38, 3.8, "CS21-045", label_style=lab, value_style=val),
+        *pair("roll", "Roll No", 29, 25.5, 16, 38, 3.8, "R-045", label_style=lab, value_style=val),
         *pair("branch", "Branch", 29, 29.6, 16, 38, 3.8, "Computer Science", label_style=lab, value_style=val),
         *pair("sem", "Semester", 29, 33.7, 16, 38, 3.8, "7th", label_style=lab, value_style=val),
-        *pair("session", "Session", 29, 37.8, 16, 38, 3.8, None, label_style=lab, value_style=val, static_value="2026–27"),
+        *pair("session", "Session", 29, 37.8, 16, 38, 3.8, None, label_style=lab, value_style=val, static_value="{session}"),
         image("sign", "Principal's signature", 67, 42.5, 14, 4.6, builtin="signature"),
         text("sign-label", "Signature caption", 64, 47.2, 20, 2.6, "Principal", fontSize=4.4, color=SLATE_500, align="center"),
         shape("stripe", "Footer stripe", 26, 51.8, 59.6, 2.2, background="#14b8a6"),
@@ -179,9 +182,9 @@ def _id_landscape():
 def _admit_card():
     lab = {"fontSize": 8, "color": SLATE_500, "fontWeight": 500}
     val = {"fontSize": 10, "fontWeight": 600, "color": SLATE_900}
-    rows = [("cand", "Candidate name", "Diya Verma"), ("roll", "Roll number", "2026/5A/014"),
-            ("class", "Class & section", "5-A"), ("guardian", "Parent / guardian", "Rakesh Verma"),
-            ("dob", "Date of birth", "12/05/2015")]
+    rows = [("cand", "Candidate name", "Diya Verma"), ("roll", "Roll number", "2026/CSE/014"),
+            ("class", "Semester & section", "3-A"), ("guardian", "Parent / guardian", "Rakesh Verma"),
+            ("dob", "Date of birth", "12/05/2006")]
     pairs = []
     for i, (key, label, sample) in enumerate(rows):
         y = 43 + i * 7.2
@@ -202,19 +205,19 @@ def _admit_card():
                 {"id": "c3", "header": "Paper", "width": 1.6, "bind": None},
                 {"id": "c4", "header": "Max. marks", "width": 1, "bind": None, "align": "center"},
             ],
-            "sample_rows": [["14/12/2026", "English", "Half Yearly", "80"], ["16/12/2026", "Mathematics", "Half Yearly", "80"],
-                            ["18/12/2026", "Science", "Half Yearly", "80"]],
+            "sample_rows": [["14/12/2026", "Data Structures", "End Term", "70"], ["16/12/2026", "Digital Logic", "End Term", "70"],
+                            ["18/12/2026", "Discrete Mathematics", "End Term", "70"]],
         },
     }
     els = [
         shape("frame", "Page border", 5, 5, 200, 138, borderWidth=0.45, borderColor="#a5b4fc", borderRadius=2.5),
         image("logo", "Institution logo", 11, 9, 16, 16, builtin="crest"),
-        text("inst", "Institution name", 31, 9.5, 150, 8, "Sunrise Public School", fontSize=16, fontWeight=700,
+        text("inst", "Institution name", 31, 9.5, 150, 8, "{college}", fontSize=16, fontWeight=700,
              color=INDIGO_900, fontFamily="serif"),
-        text("place", "Institution address", 31, 17.5, 150, 5, "Affiliated to CBSE · Ratanada, Jodhpur, Rajasthan",
+        text("place", "Institution address", 31, 17.5, 150, 5, "{address}",
              fontSize=8, color=SLATE_500),
         shape("title-band", "Title band", 5, 28.5, 200, 9.5, background="#eef2ff"),
-        text("title", "Examination title", 5, 28.5, 200, 9.5, "ADMIT CARD  ·  HALF YEARLY EXAMINATION 2026",
+        text("title", "Examination title", 5, 28.5, 200, 9.5, "ADMIT CARD  ·  EXAMINATION {year}",
              fontSize=10.5, fontWeight=700, color=INDIGO_700, align="center", letterSpacing=1.2),
         *pairs,
         image("photo", "Candidate photo", 168, 42, 29, 35, role="variable", builtin="avatar",
@@ -238,8 +241,8 @@ def _report_card():
     lab = {"fontSize": 8, "color": SLATE_500, "fontWeight": 500}
     val = {"fontSize": 10, "fontWeight": 600, "color": SLATE_900}
     left = [("name", "Student name", "Aarav Sharma"), ("adm", "Admission no.", "SPS/2019/0142"),
-            ("class", "Class & section", "5-A"), ("roll", "Roll number", "14")]
-    right = [("dob", "Date of birth", "12/05/2015"), ("guardian", "Parent / guardian", "Rakesh Sharma"),
+            ("class", "Semester & section", "3-A"), ("roll", "Roll number", "14")]
+    right = [("dob", "Date of birth", "12/05/2006"), ("guardian", "Parent / guardian", "Rakesh Sharma"),
              ("attendance", "Attendance", "92%")]
     pairs = []
     for i, (key, label, sample) in enumerate(left):
@@ -248,9 +251,9 @@ def _report_card():
         pairs += pair(key, label, 116, 51 + i * 8, 30, 46, 6.5, sample, label_style=lab, value_style=val,
                       required=False)
     pairs += pair("exam", "Examination", 116, 75, 30, 46, 6.5, None, label_style=lab, value_style=val,
-                  static_value="Annual Examination")
+                  static_value="End Semester Examination")
 
-    subjects = ["English", "Hindi", "Mathematics", "Science", "Social Science", "Computer"]
+    subjects = ["Data Structures", "Digital Logic", "Discrete Maths", "Operating Systems", "Databases", "Networks"]
     table = {
         "id": "marks", "type": "table", "name": "Marks table", "x": 16, "y": 97, "w": 178, "h": 66,
         "role": "static",
@@ -286,11 +289,11 @@ def _report_card():
         shape("frame", "Page border", 8, 8, 194, 281, borderWidth=0.5, borderColor="#c7d2fe", borderRadius=2),
         shape("header", "Header band", 8, 8, 194, 34, background="linear-gradient(90deg, #eef2ff 0%, #ffffff 85%)", borderRadius=2),
         image("logo", "Institution logo", 16, 13, 24, 24, builtin="crest"),
-        text("inst", "Institution name", 45, 12.5, 150, 10, "Sunrise Public School", fontSize=19, fontWeight=700,
+        text("inst", "Institution name", 45, 12.5, 150, 10, "{college}", fontSize=19, fontWeight=700,
              color=INDIGO_900, fontFamily="serif"),
-        text("place", "Institution address", 45, 22.5, 150, 5, "Affiliated to CBSE · Ratanada, Jodhpur, Rajasthan",
+        text("place", "Institution address", 45, 22.5, 150, 5, "{address}",
              fontSize=8.5, color="#475569"),
-        text("title", "Report title", 45, 29.5, 150, 7, "PROGRESS REPORT  ·  SESSION 2026–27", fontSize=10,
+        text("title", "Report title", 45, 29.5, 150, 7, "PROGRESS REPORT  ·  SESSION {session}", fontSize=10,
              fontWeight=700, color=INDIGO_700, letterSpacing=1.5),
         shape("info", "Student details box", 16, 47, 178, 38, background="#f8fafc", borderWidth=0.3,
               borderColor="#e2e8f0", borderRadius=2),
@@ -299,7 +302,7 @@ def _report_card():
              color=INDIGO_700, letterSpacing=1.2),
         table,
         *summary,
-        text("remarks-label", "Remarks heading", 16, 199, 178, 5, "Class teacher's remarks", fontSize=8.5, fontWeight=700,
+        text("remarks-label", "Remarks heading", 16, 199, 178, 5, "Class coordinator's remarks", fontSize=8.5, fontWeight=700,
              color="#334155"),
         shape("remarks-box", "Remarks box", 16, 205, 178, 22, borderWidth=0.3, borderColor="#cbd5e1", borderRadius=1.5),
         {**text("remarks", "Remarks", 19.5, 207, 171, 18, "A sincere and attentive learner.", role="variable",
@@ -308,12 +311,12 @@ def _report_card():
              "Grading scale: A1 91–100 · A2 81–90 · B1 71–80 · B2 61–70 · C1 51–60 · C2 41–50 · D 33–40 · E below 33",
              fontSize=6.8, color=SLATE_500),
         image("sign-principal", "Principal's signature", 87, 252, 36, 11, builtin="signature"),
-        *[item for i, label in enumerate(["Class teacher", "Principal", "Parent / guardian"]) for item in (
+        *[item for i, label in enumerate(["Class coordinator", "Principal", "Parent / guardian"]) for item in (
             shape(f"line{i}", "Signature line", 20 + i * 62, 265, 46, 0.3, background="#94a3b8"),
             text(f"line{i}-label", "Signature caption", 20 + i * 62, 266.5, 46, 5, label, fontSize=8, color="#475569",
                  align="center"),
         )],
-        text("foot", "Footer note", 16, 280, 178, 4, "Computer-generated report card · Sunrise Public School",
+        text("foot", "Footer note", 16, 280, 178, 4, "Computer-generated grade card · {college}",
              fontSize=6, color="#94a3b8", align="center"),
     ]
     return {"version": 1, "page": {"width": 210, "height": 297, "background": "#ffffff"}, "elements": els}
@@ -330,8 +333,8 @@ STARTERS = [
      "description": "CR80 card (85.6 × 54 mm) with a side photo band.", "build": _id_landscape},
     {"key": "admit-a5", "kind": "admit_card", "name": "Examination admit card",
      "description": "A5 landscape with candidate details, photo and timetable.", "build": _admit_card},
-    {"key": "report-a4", "kind": "result", "name": "Progress report card",
-     "description": "A4 report card with a subject-wise marks table, totals and grade.", "build": _report_card},
+    {"key": "report-a4", "kind": "result", "name": "Progress grade card",
+     "description": "A4 grade card with a subject-wise marks table, totals and grade.", "build": _report_card},
     {"key": "blank-card", "kind": None, "name": "Blank card", "description": "An empty 85.6 × 54 mm card.",
      "build": lambda: _blank(85.6, 54)},
     {"key": "blank-a5", "kind": None, "name": "Blank A5 page", "description": "An empty A5 landscape page.",
@@ -341,20 +344,50 @@ STARTERS = [
 ]
 
 
-def starter_list(kind=None):
+#: what the {placeholders} become when there is no school to fill them from
+FALLBACK = {"college": "Institution name", "place": "City · State", "address": "Institution address",
+            "session": "Session", "year": ""}
+
+
+def context_for(school):
+    """The words a school's own starter templates carry."""
+    year = AcademicYear.objects.filter(school=school, is_current=True).first()
+    place = " · ".join(p for p in (school.city, school.state) if p)
+    address = ", ".join(p for p in (school.address, school.city, school.state) if p)
+    values = {
+        "college": college_name(school), "place": place, "address": address,
+        "session": year.name if year else "", "year": str(year.start_date.year) if year else "",
+    }
+    return {key: value or FALLBACK[key] for key, value in values.items()}
+
+
+def _fill(node, context):
+    """A copy of ``node`` with every {placeholder} replaced."""
+    if isinstance(node, str):
+        for key, value in context.items():
+            node = node.replace("{" + key + "}", value)
+        return node
+    if isinstance(node, dict):
+        return {k: _fill(v, context) for k, v in node.items()}
+    if isinstance(node, list):
+        return [_fill(v, context) for v in node]
+    return node
+
+
+def starter_list(kind=None, context=None):
     out = []
     for s in STARTERS:
         if kind and s["kind"] not in (kind, None):
             continue
         out.append({"key": s["key"], "kind": s["kind"], "name": s["name"], "description": s["description"],
-                    "template": s["build"]()})
+                    "template": _fill(s["build"](), context or FALLBACK)})
     return out
 
 
-def starter_template(key):
+def starter_template(key, context=None):
     for s in STARTERS:
         if s["key"] == key:
-            return copy.deepcopy(s["build"]())
+            return _fill(copy.deepcopy(s["build"]()), context or FALLBACK)
     return None
 
 

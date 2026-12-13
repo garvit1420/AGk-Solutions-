@@ -1,26 +1,30 @@
-"""Builds the demo college with deliberately planted errors.
+"""Builds a demo college from .xlsx workbooks.
 
     python manage.py seed_demo --reset
+    python manage.py seed_demo --reset --data-dir path/to/workbooks
 
-Creates one college (school code ``sunrise``): three departments (CSE, ECE, ME),
-semesters 3 and 5, 60 students per department per semester in two sections,
-6 subjects per department, a midterm and an end-term paper per subject, 3
-teachers per department, marks, and a known list of errors for every active
-discrepancy rule. The list is saved with the same fingerprints the engine uses,
-so the validation screen can show "planted N, found N".
+Nothing about the college is in this file: its details, departments, subjects,
+people, marks, fees and queries all come from the workbooks (by default those in
+``backend/fixtures/demo_data``; see apps/core/demo_data.py for the columns).
 
-Every login uses the password printed at the end.
+The sample marks carry a known list of errors for the discrepancy rules, listed
+in the ``planted_errors`` sheet. They are saved with the same fingerprints the
+engine uses, so the validation screen can show "planted N, found N".
+
+With DEMO_MODE every login uses DEMO_PASSWORD; otherwise each has its own
+password, written once to demo_credentials.csv.
 """
 
+import csv
 import json
-import random
-from datetime import date, timedelta
-from decimal import Decimal
+from collections import defaultdict
+from datetime import timedelta
 
 from django.conf import settings
 from django.contrib.auth.hashers import make_password
+from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from apps.academics.models import (
@@ -34,8 +38,13 @@ from apps.academics.models import (
 )
 from apps.accounts.constants import Role
 from apps.accounts.models import User
+from apps.accounts.passwords import random_password
+from apps.core import demo_data, demo_portal
+from apps.core.demo_data import DemoDataError
 from apps.core.models import SchoolSetting
+from apps.core.settings_registry import InvalidSetting, term_label, validate
 from apps.exams.models import Exam, MarkEntry
+from apps.reports.models import TermResult
 from apps.reports.services.compute import compute_results
 from apps.schools.models import (
     AcademicYear,
@@ -48,70 +57,42 @@ from apps.schools.models import (
     Teacher,
 )
 
-CODE = "sunrise"
-PASSWORD = "Sunrise@2026"
-
-FIRST_NAMES = [
-    "Aarav", "Vihaan", "Kabir", "Arjun", "Reyansh", "Ayaan", "Ishaan", "Dhruv", "Krish", "Rohan",
-    "Yash", "Harsh", "Lakshya", "Parth", "Dev", "Aditya", "Kunal", "Manav", "Pranav", "Tanmay",
-    "Diya", "Ananya", "Ishita", "Saanvi", "Aadhya", "Myra", "Kavya", "Riya", "Pari", "Anika",
-    "Navya", "Tanvi", "Khushi", "Sneha", "Pooja", "Nidhi", "Mahi", "Jiya", "Avni", "Kriti",
-]
-SURNAMES = [
-    "Sharma", "Rathore", "Choudhary", "Joshi", "Mehta", "Singh", "Bhati", "Purohit", "Vyas",
-    "Agarwal", "Jain", "Gehlot", "Shekhawat", "Mathur", "Soni", "Bishnoi", "Parihar",
-    "Bohra", "Kumawat", "Saini", "Meena", "Jangid", "Sankhla", "Tak",
-]
-TEACHER_NAMES = [
-    "Ramesh Bhati", "Sunita Sharma", "Anil Joshi", "Kavita Rathore", "Mahesh Vyas",
-    "Rekha Purohit", "Suresh Mathur", "Neelam Choudhary", "Deepak Gehlot",
-]
-
-SEMESTERS = (3, 5)
-SECTION_LETTERS = ("A", "B")
-DEPARTMENTS = {
-    "CSE": ("Computer Science and Engineering", {
-        3: ["Data Structures", "Digital Logic", "Discrete Mathematics"],
-        5: ["Operating Systems", "Database Systems", "Computer Networks"],
-    }),
-    "ECE": ("Electronics and Communication Engineering", {
-        3: ["Network Theory", "Electronic Devices", "Signals and Systems"],
-        5: ["Analog Communication", "Microprocessors", "Control Systems"],
-    }),
-    "ME": ("Mechanical Engineering", {
-        3: ["Engineering Mechanics", "Thermodynamics", "Material Science"],
-        5: ["Heat Transfer", "Machine Design", "Fluid Machinery"],
-    }),
-}
-GRADES = [("A1", 91, 100, True), ("A2", 81, 90, True), ("B1", 71, 80, True), ("B2", 61, 70, True),
-          ("C1", 51, 60, True), ("C2", 41, 50, True), ("D", 33, 40, True), ("E", 0, 32, False)]
-#: (name, code, maximum, day of the first paper)
-PAPERS = [("Midterm", "MID", 30, date(2026, 9, 14)), ("End Term", "END", 70, date(2026, 11, 23))]
+DEFAULT_DATA_DIR = settings.BASE_DIR / "fixtures" / "demo_data"
+SCHOOL_FIELDS = ("name", "code", "board", "address", "city", "state", "contact_email", "contact_phone")
+POLICY_FIELDS = ("fee_gate_from_class", "no_detention_up_to_class")
 
 
 class Command(BaseCommand):
-    help = "Create the demo college with planted errors."
+    help = "Create a demo college from .xlsx workbooks."
 
     def add_arguments(self, parser):
         parser.add_argument("--reset", action="store_true", help="Delete the existing demo college first.")
+        parser.add_argument("--data-dir", default=str(DEFAULT_DATA_DIR), help="Folder holding the workbooks.")
         parser.add_argument(
-            "--per-section", type=int, default=30,
-            help="Students per section; each department and semester has two sections.",
+            "--per-section", type=int,
+            help="Load only roll numbers up to this one in each section (a smaller, faster demo).",
         )
-        parser.add_argument("--seed", type=int, default=2026)
 
-    def handle(self, *args, reset, per_section, seed, **options):
-        if per_section < 12:
-            raise CommandError("--per-section must be at least 12 so every rule can be planted.")
-        existing = School.objects.filter(code=CODE).first()
-        if existing and not reset:
-            raise CommandError(f"School '{CODE}' already exists. Re-run with --reset to rebuild it.")
-        self.rng = random.Random(seed)
-        with transaction.atomic():
-            if existing:
-                self.delete_college(existing)
-                self.stdout.write("Deleted the previous demo college.")
-            self.build(per_section)
+    def handle(self, *args, reset, data_dir, per_section, **options):
+        try:
+            data = demo_data.load(data_dir)
+            college = {row.text("field"): row.text("value", required=False) for row in data["college"]}
+            missing = [f for f in ("code", "name") if not college.get(f)]
+            if missing:
+                raise DemoDataError(f"college.xlsx, sheet 'college': set {' and '.join(missing)}.")
+            existing = School.objects.filter(code=college["code"]).first()
+            if existing and not reset:
+                raise CommandError(f"College '{college['code']}' already exists. Re-run with --reset to rebuild it.")
+            # One transaction: a bad row leaves the database as it was.
+            with transaction.atomic():
+                if existing:
+                    self.delete_college(existing)
+                    self.stdout.write("Deleted the previous demo college.")
+                self.build(data, college, per_section)
+        except (DemoDataError, InvalidSetting) as exc:
+            raise CommandError(str(exc)) from exc
+        except (IntegrityError, ValidationError) as exc:
+            raise CommandError(f"The workbooks contain conflicting rows: {exc}") from exc
         self.report()
 
     @staticmethod
@@ -125,353 +106,313 @@ class Command(BaseCommand):
 
     # ------------------------------------------------------------------ build
 
-    def build(self, per_section):
-        rng = self.rng
+    def build(self, data, college, per_section):
         self.school = school = School.objects.create(
-            name="Sunrise Public School",
-            code=CODE,
-            board="other",
-            address="Residency Road, Sardarpura",
-            city="Jodhpur",
-            state="Rajasthan",
-            contact_email="office@sunrise.example.com",
-            contact_phone="9829012345",
-            fee_gate_enabled=False,
+            **{f: college.get(f, "") for f in SCHOOL_FIELDS}, fee_gate_enabled=False,
+            # Optional rules; left out, the model's defaults apply.
+            **{f: int(college[f]) for f in POLICY_FIELDS if college.get(f)},
         )
-        year = AcademicYear.objects.create(
-            school=school, name="2026-27", start_date=date(2026, 7, 1), end_date=date(2027, 6, 30),
-            is_current=True,
-        )
-        self.password_hash = make_password(PASSWORD)
-        self.principal = self.user(f"{CODE}.principal", Role.PRINCIPAL, "Meera", "Vyas")
+        for row in data["settings"]:
+            key = row.text("key")
+            try:
+                value = json.loads(row.text("value"))
+            except ValueError:
+                row.fail("'value' must be JSON, e.g. true, 33 or \"text\"")
+            SchoolSetting.objects.create(school=school, key=key, value=validate(key, value))
 
-        levels = {
-            n: ClassLevel.objects.create(school=school, number=n, name=f"Semester {n}") for n in SEMESTERS
-        }
-        scale = GradeScale.objects.create(school=school, name="College 9-point", is_default=True)
+        self.password_hash = make_password(settings.DEMO_PASSWORD) if settings.DEMO_MODE else None
+        self.credentials = []
+        self.build_structure(data, college)
+        self.build_people(data, per_section)
+        self.build_marks(data)
+        self.compute(data)
+        self.write_manifest(data)
+        demo_portal.add(self, data)
+
+    def build_structure(self, data, college):
+        """Sessions, grading, departments, subjects and sections."""
+        school = self.school
+        scale = GradeScale.objects.create(
+            school=school, name=college.get("scale_name") or "Grade scale", is_default=True
+        )
         GradeBand.objects.bulk_create([
-            GradeBand(school=school, grade_scale=scale, grade=g, min_percent=lo, max_percent=hi, is_pass=ok)
-            for g, lo, hi, ok in GRADES
-        ])
-        scheme = ExamScheme.objects.create(
-            school=school, name="B.Tech 2026-27", academic_year=year, grade_scale=scale, passing_percent=33
-        )
-        scheme.class_levels.set(levels.values())
-        self.term = term = Term.objects.create(
-            school=school, exam_scheme=scheme, name="Odd Semester 2026", sequence=1, weight_percent=100,
-            starts_on=date(2026, 9, 14), ends_on=date(2026, 12, 5),
-        )
-        components = [
-            AssessmentComponent.objects.create(
-                school=school, term=term, name=name, code=code, max_marks=maximum, sequence=order
+            GradeBand(
+                school=school, grade_scale=scale, grade=row.text("grade"), min_percent=row.number("min_percent"),
+                max_percent=row.number("max_percent"), is_pass=row.flag("passes"),
+                grade_point=row.number("grade_point", required=False),
             )
-            for order, (name, code, maximum, _) in enumerate(PAPERS, start=1)
-        ]
-        self.end_term = components[-1]
+            for row in data["grade_scale"]
+        ])
 
-        self.sections, self.enrolments, self.by_section, exams = [], [], {}, []
-        self.teacher_logins, self.student_logins = [], []
-        teacher_names = iter(TEACHER_NAMES)
-        admission = 0
-        for code, (dept_name, by_semester) in DEPARTMENTS.items():
-            department = Department.objects.create(school=school, code=code, name=dept_name)
-            teachers = []
-            for number in (1, 2, 3):
-                first, last = next(teacher_names).split(" ", 1)
-                user = self.user(f"teacher.{code.lower()}{number}", Role.TEACHER, first, last)
-                Teacher.objects.create(
-                    school=school, user=user, department=department, employee_no=f"EMP-{code}{number:02d}"
-                )
-                teachers.append(user)
-                self.teacher_logins.append(user.username)
-
-            subjects = {}
-            for semester in SEMESTERS:
-                for order, name in enumerate(by_semester[semester], start=1):
-                    subjects[(semester, order)] = Subject.objects.create(
-                        school=school, class_level=levels[semester], department=department,
-                        name=name, code=f"{code}{semester}0{order}", display_order=order,
-                    )
-
-            serial = 0
-            for semester in SEMESTERS:
-                for letter in SECTION_LETTERS:
-                    section = Section.objects.create(
-                        school=school, class_level=levels[semester], name=f"{code}-{letter}"
-                    )
-                    self.sections.append(section)
-                    names = sorted(
-                        (rng.choice(FIRST_NAMES), rng.choice(SURNAMES)) for _ in range(per_section)
-                    )
-                    members = []
-                    for roll, (first, last) in enumerate(names, start=1):
-                        serial += 1
-                        admission += 1
-                        username = f"student.{code.lower()}{serial:03d}"
-                        user = self.user(username, Role.STUDENT, first, last)
-                        student = Student.objects.create(
-                            school=school, admission_number=f"COL-{admission:04d}", first_name=first,
-                            last_name=last, user=user, department=department, semester=semester,
-                        )
-                        members.append(Enrolment(
-                            school=school, student=student, academic_year=year, section=section,
-                            roll_number=roll, enrolled_on=date(2026, 7, 1),
-                        ))
-                        self.student_logins.append(username)
-                    Enrolment.objects.bulk_create(members)
-                    self.enrolments.extend(members)
-                    self.by_section[section.id] = members
-
-                    # Six subject slots per semester pair of sections, two per teacher.
-                    for order in (1, 2, 3):
-                        subject = subjects[(semester, order)]
-                        teacher = teachers[(order - 1 + SEMESTERS.index(semester)) % 3]
-                        TeacherAssignment.objects.create(
-                            school=school, academic_year=year, teacher=teacher, section=section, subject=subject
-                        )
-                        for component, (_, _, _, first_day) in zip(components, PAPERS):
-                            exams.append(Exam(
-                                school=school, academic_year=year, component=component, section=section,
-                                subject=subject, held_on=first_day + timedelta(days=2 * (order - 1)),
-                                status=Exam.Status.MARKS_UPLOADED,
-                            ))
-
-        self.exams = Exam.objects.bulk_create(exams)
-        self.teacher_of_paper = {
-            (a.section_id, a.subject_id): a.teacher_id
-            for a in TeacherAssignment.objects.filter(school=school)
+        section_levels = defaultdict(set)  # session -> semester numbers
+        for row in data["sections"]:
+            section_levels[row.text("session")].add(row.whole("semester"))
+        label = term_label(school)
+        self.levels = {
+            n: ClassLevel.objects.create(school=school, number=n, name=f"{label} {n}")
+            for n in sorted({n for numbers in section_levels.values() for n in numbers})
         }
-        self.generate_marks()
-        self.planted = []
-        self.plant_errors()
-        self.write_marks()
-        self.write_manifest()
-        self.write_settings_and_results()
+
+        self.years, self.terms, self.published = {}, {}, {}
+        for row in data["sessions"]:
+            name = row.text("session")
+            year = AcademicYear.objects.create(
+                school=school, name=name, start_date=row.day("starts_on"), end_date=row.day("ends_on"),
+                is_current=row.flag("current"),
+            )
+            scheme = ExamScheme.objects.create(
+                school=school, name=row.text("scheme"), academic_year=year, grade_scale=scale,
+                passing_percent=row.number("passing_percent"),
+            )
+            scheme.class_levels.set([self.levels[n] for n in section_levels[name]])
+            self.years[name] = year
+            self.terms[name] = Term.objects.create(
+                school=school, exam_scheme=scheme, name=row.text("term"), sequence=1, weight_percent=100,
+                starts_on=row.day("term_starts"), ends_on=row.day("term_ends"),
+            )
+            days = row.whole("published_days_ago", required=False)
+            if days is not None:
+                self.published[name] = days
+        if not any(year.is_current for year in self.years.values()):
+            raise DemoDataError("college.xlsx, sheet 'sessions': one session must be current.")
+
+        self.components = {}
+        for row in data["papers"]:
+            session, code = row.text("session"), row.text("code")
+            part = row.text("part")
+            if part not in AssessmentComponent.Part.values:
+                row.fail(f"'part' must be one of {', '.join(AssessmentComponent.Part.values)}")
+            term = row.lookup(self.terms, session, "session")
+            self.components[(session, code)] = AssessmentComponent.objects.create(
+                school=school, term=term, name=row.text("name"), code=code, part=part,
+                max_marks=row.number("max_marks"), sequence=len(self.components) + 1,
+            )
+
+        self.departments = {
+            row.text("code"): Department.objects.create(school=school, code=row.text("code"), name=row.text("name"))
+            for row in data["departments"]
+        }
+        self.subjects = {}  # (semester, code) -> Subject
+        for row in data["subjects"]:
+            semester, code = row.whole("semester"), row.text("code")
+            kind = row.text("course_type")
+            if kind not in Subject.CourseType.values:
+                row.fail(f"'course_type' must be one of {', '.join(Subject.CourseType.values)}")
+            self.subjects[(semester, code)] = Subject.objects.create(
+                school=school, class_level=row.lookup(self.levels, semester, "semester"),
+                department=row.lookup(self.departments, row.text("department"), "department"),
+                name=row.text("name"), code=code, credits=row.number("credits"), course_type=kind,
+                display_order=row.whole("order"),
+            )
+        self.sections = {}  # (session, name, semester) -> Section
+        by_name = {}
+        for row in data["sections"]:
+            session, name, semester = row.text("session"), row.text("name"), row.whole("semester")
+            row.lookup(self.years, session, "session")
+            row.lookup(self.departments, row.text("department"), "department")
+            if (name, semester) not in by_name:
+                by_name[(name, semester)] = Section.objects.create(
+                    school=school, class_level=self.levels[semester], name=name
+                )
+            self.sections[(session, name, semester)] = by_name[(name, semester)]
 
     def user(self, username, role, first, last):
+        password_hash = self.password_hash
+        if password_hash is None:
+            password = random_password()
+            password_hash = make_password(password)
+            self.credentials.append((username, password))
         return User.objects.create(
-            username=username, password=self.password_hash, school=self.school, role=role,
+            username=username, password=password_hash, school=self.school, role=role,
             first_name=first, last_name=last,
         )
 
-    # ------------------------------------------------------------------ marks
+    def build_people(self, data, per_section):
+        school = self.school
+        self.staff_logins = []
+        self.office = None
+        for row in data["staff"]:
+            role = row.text("role")
+            if role not in Role.values:
+                row.fail(f"'role' must be one of {', '.join(Role.values)}")
+            user = self.user(row.text("username"), role, row.text("first_name"), row.text("last_name", False))
+            self.office = self.office or user
+            self.staff_logins.append(user.username)
+        if self.office is None:
+            raise DemoDataError("teachers.xlsx, sheet 'staff': add at least one office user.")
 
-    def value_for(self, exam, percent):
-        return Decimal(round(exam.component.max_marks * Decimal(percent) / 100))
-
-    def generate_marks(self):
-        rng = self.rng
-        self.ability = {e.id: min(max(rng.gauss(66, 13), 38), 95) for e in self.enrolments}
-        self.marks = {}  # (exam_id, enrolment_id) -> Decimal
-        offsets = {}
-        for exam in self.exams:
-            for e in self.by_section[exam.section_id]:
-                offset = offsets.setdefault((e.id, exam.subject_id), rng.gauss(0, 7))
-                # The floor of 35 keeps naturally generated marks clear of the
-                # "one subject far below the rest" rule (low score 25%).
-                percent = min(max(self.ability[e.id] + offset + rng.gauss(0, 4), 35), 98)
-                self.marks[(exam.id, e.id)] = self.value_for(exam, percent)
-
-    # ------------------------------------------------------------- planting
-
-    def plant(self, code, key, description):
-        self.planted.append(
-            {"rule": code, "fingerprint": f"T{self.term.id}:{code}:{key}", "description": description}
-        )
-
-    def label(self, exam, enrolment=None):
-        text = f"{exam.subject.name} {exam.component.name} ({exam.section})"
-        if enrolment:
-            text = f"{enrolment.student.full_name}, Roll {enrolment.roll_number}: {text}"
-        return text
-
-    def end_term_percents(self, enrolment, skip_exam):
-        return [
-            self.marks[(x.id, enrolment.id)] / x.component.max_marks * 100
-            for x in self.exams
-            if x.component_id == self.end_term.id
-            and x.section_id == enrolment.section_id
-            and x.id != skip_exam
-            and (x.id, enrolment.id) in self.marks
-        ]
-
-    def plant_errors(self):
-        rng = self.rng
-        protected, reserved = set(), set()  # exam ids, enrolment ids
-        end_term = [x for x in self.exams if x.component_id == self.end_term.id]
-
-        def pick_exam(pool):
-            exam = rng.choice([x for x in pool if x.id not in protected])
-            protected.add(exam.id)
-            return exam
-
-        # R01: two papers with no marks at all
-        for _ in range(2):
-            exam = pick_exam([x for x in self.exams if x.component_id != self.end_term.id])
-            for e in self.by_section[exam.section_id]:
-                self.marks.pop((exam.id, e.id), None)
-            self.plant("R01", f"{exam.id}:-", f"No marks entered: {self.label(exam)}")
-
-        # R15: one value filled down a whole column
-        exam = pick_exam(end_term)
-        for e in self.by_section[exam.section_id]:
-            self.marks[(exam.id, e.id)] = Decimal(35)
-        self.plant("R15", f"{exam.id}:-", f"Every student given 35: {self.label(exam)}")
-
-        # R14: section A's column pasted into section B
-        for source in rng.sample(end_term, len(end_term)):
-            if source.id in protected:
-                continue
-            target = next(
-                (t for t in end_term
-                 if t.subject_id == source.subject_id and t.section_id != source.section_id
-                 and t.id not in protected),
-                None,
+        self.teachers, self.exam_cell = {}, None
+        for row in data["teachers"]:
+            user = self.user(row.text("username"), Role.TEACHER, row.text("first_name"), row.text("last_name", False))
+            teacher = Teacher.objects.create(
+                school=school, user=user,
+                department=row.lookup(self.departments, row.text("department"), "department"),
+                employee_no=row.text("employee_no"), is_exam_cell=row.flag("exam_cell"),
             )
-            if target is None:
+            self.teachers[user.username] = user
+            if teacher.is_exam_cell:
+                self.exam_cell = self.exam_cell or teacher
+
+        rolls = defaultdict(int)  # admission number -> highest roll in any session
+        for row in data["enrolments"]:
+            number = row.text("admission_number")
+            rolls[number] = max(rolls[number], row.whole("roll_number"))
+        self.left_out = {n for n, roll in rolls.items() if per_section and roll > per_section}
+
+        self.students, self.by_username = {}, {}
+        for row in data["students"]:
+            number = row.text("admission_number")
+            if number in self.left_out:
                 continue
-            by_roll = {e.roll_number: self.marks[(source.id, e.id)] for e in self.by_section[source.section_id]}
-            for e in self.by_section[target.section_id]:
-                self.marks[(target.id, e.id)] = by_roll[e.roll_number]
-                reserved.add(e.id)
-            protected.update({source.id, target.id})
-            low, high = sorted((source, target), key=lambda x: x.id)
-            self.plant("R14", f"{low.id}:{high.id}", f"Column copied from {low.section}: {self.label(high)}")
-            break
+            username = row.text("username")
+            first, last = row.text("first_name"), row.text("last_name", False)
+            student = Student.objects.create(
+                school=school, admission_number=number, enrollment_no=row.text("enrollment_no", False),
+                first_name=first, last_name=last, user=self.user(username, Role.STUDENT, first, last),
+                department=row.lookup(self.departments, row.text("department"), "department"),
+                semester=row.whole("semester"),
+            )
+            self.students[number] = self.by_username[username] = student
 
-        def free_pairs():
-            return [
-                (x, e) for x in self.exams if x.id not in protected
-                for e in self.by_section[x.section_id]
-                if e.id not in reserved and (x.id, e.id) in self.marks
-            ]
-
-        # R13: strong students with one implausibly low end-term paper
-        strong = sorted((e for e in self.enrolments if e.id not in reserved), key=lambda e: -self.ability[e.id])
-        count = 0
-        for e in strong[:80]:
-            options = [x for x in end_term if x.section_id == e.section_id and x.id not in protected]
-            if not options:
+        self.enrolments = {}  # (session, admission number) -> Enrolment
+        for row in data["enrolments"]:
+            number, session = row.text("admission_number"), row.text("session")
+            if number in self.left_out:
                 continue
-            exam = rng.choice(options)
-            others = self.end_term_percents(e, skip_exam=exam.id)
-            if len(others) < 2 or sum(others) / len(others) < 80:
+            year = row.lookup(self.years, session, "session")
+            self.enrolments[(session, number)] = Enrolment(
+                school=school, student=row.lookup(self.students, number, "admission number"),
+                academic_year=year, roll_number=row.whole("roll_number"), enrolled_on=row.day("enrolled_on"),
+                section=row.lookup(
+                    self.sections, (session, row.text("section"), row.whole("semester")), "section"
+                ),
+            )
+        Enrolment.objects.bulk_create(self.enrolments.values(), batch_size=500)
+
+        self.teacher_of_paper = {}
+        for row in data["assignments"]:
+            session, semester = row.text("session"), row.whole("semester")
+            section = row.lookup(self.sections, (session, row.text("section"), semester), "section")
+            subject = row.lookup(self.subjects, (semester, row.text("subject_code")), "subject")
+            teacher = row.lookup(self.teachers, row.text("username"), "teacher")
+            TeacherAssignment.objects.create(
+                school=school, academic_year=self.years[session], teacher=teacher, section=section,
+                subject=subject,
+            )
+            self.teacher_of_paper[(section.pk, subject.pk)] = teacher
+
+    def exam_key(self, row):
+        return (row.text("session"), row.text("section"), row.whole("semester"),
+                row.text("subject_code"), row.text("paper_code"))
+
+    def build_marks(self, data):
+        school = self.school
+        self.exams = {}
+        for row in data["exams"]:
+            session, section, semester, subject, paper = key = self.exam_key(row)
+            status = row.text("status")
+            if status not in Exam.Status.values:
+                row.fail(f"'status' must be one of {', '.join(Exam.Status.values)}")
+            self.exams[key] = Exam(
+                school=school, academic_year=row.lookup(self.years, session, "session"),
+                component=row.lookup(self.components, (session, paper), "paper"),
+                section=row.lookup(self.sections, (session, section, semester), "section"),
+                subject=row.lookup(self.subjects, (semester, subject), "subject"),
+                held_on=row.day("held_on"), status=status,
+            )
+        Exam.objects.bulk_create(self.exams.values(), batch_size=500)
+
+        entries = []
+        for row in data["marks"]:
+            key, number = self.exam_key(row), row.text("admission_number")
+            if number in self.left_out:
                 continue
-            self.marks[(exam.id, e.id)] = Decimal(8)
-            reserved.add(e.id)
-            self.plant("R13", f"{exam.id}:{e.id}", f"Topper given 8/70: {self.label(exam, e)}")
-            count += 1
-            if count == 4:
-                break
-
-        # R12: a zero for a weaker student (not strong enough to also be an outlier)
-        weak = [e for e in self.enrolments if e.id not in reserved and self.ability[e.id] < 58]
-        rng.shuffle(weak)
-        count = 0
-        for e in weak:
-            options = [x for x in end_term if x.section_id == e.section_id and x.id not in protected]
-            if not options:
-                continue
-            exam = rng.choice(options)
-            others = self.end_term_percents(e, skip_exam=exam.id)
-            if others and sum(others) / len(others) >= 70:
-                continue
-            self.marks[(exam.id, e.id)] = Decimal(0)
-            reserved.add(e.id)
-            self.plant("R12", f"{exam.id}:{e.id}", f"Zero marks: {self.label(exam, e)}")
-            count += 1
-            if count == 3:
-                break
-
-        def take(n):
-            chosen = []
-            for exam, e in rng.sample(free_pairs(), len(free_pairs())):
-                if e.id in reserved:
-                    continue
-                reserved.add(e.id)
-                chosen.append((exam, e))
-                if len(chosen) == n:
-                    return chosen
-            raise CommandError("Not enough students to plant every error.")
-
-        for exam, e in take(8):  # R05: above the maximum
-            value = exam.component.max_marks + rng.randint(3, 15)
-            self.marks[(exam.id, e.id)] = Decimal(value)
-            self.plant("R05", f"{exam.id}:{e.id}", f"{value}/{exam.component.max_marks}: {self.label(exam, e)}")
-
-        for exam, e in take(6):  # R02: a student with no mark in a paper
-            del self.marks[(exam.id, e.id)]
-            self.plant("R02", f"{exam.id}:{e.id}", f"No mark: {self.label(exam, e)}")
-
-        # R04: marks entered against a student of another section
-        count = 0
-        for exam in rng.sample(self.exams, len(self.exams)):
-            if exam.id in protected:
-                continue
-            others = [e for e in self.enrolments if e.section_id != exam.section_id and e.id not in reserved]
-            stranger = rng.choice(others)
-            reserved.add(stranger.id)
-            protected.add(exam.id)
-            self.marks[(exam.id, stranger.id)] = self.value_for(exam, rng.randint(45, 85))
-            self.plant("R04", f"{exam.id}:{stranger.id}",
-                       f"{stranger.student.full_name} ({stranger.section}) has marks in {self.label(exam)}")
-            count += 1
-            if count == 2:
-                break
-
-    # ---------------------------------------------------------------- write
-
-    def write_marks(self):
-        by_id = {x.id: x for x in self.exams}
-        MarkEntry.objects.bulk_create(
-            [
+            exam = row.lookup(self.exams, key, "exam")
+            absent = row.text("marks").upper() == "AB"
+            entries.append(
                 MarkEntry(
-                    school=self.school, exam_id=exam_id, enrolment_id=enrolment_id, marks_obtained=value,
-                    uploaded_by_id=self.teacher_of_paper[(by_id[exam_id].section_id, by_id[exam_id].subject_id)],
+                    school=school, exam=exam,
+                    enrolment=row.lookup(self.enrolments, (key[0], number), "enrolment"),
+                    marks_obtained=None if absent else row.number("marks"), is_absent=absent,
+                    uploaded_by=self.teacher_of_paper.get((exam.section_id, exam.subject_id), self.office),
                 )
-                for (exam_id, enrolment_id), value in self.marks.items()
-            ],
-            batch_size=1000,
-        )
-        not_entered = [int(p["fingerprint"].split(":")[2]) for p in self.planted if p["rule"] == "R01"]
-        Exam.objects.filter(id__in=not_entered).update(status=Exam.Status.SCHEDULED)
+            )
+        MarkEntry.objects.bulk_create(entries, batch_size=1000)
+        self.mark_count = len(entries)
 
-    def write_settings_and_results(self):
-        # The demo term still holds planted errors, so it cannot be published.
-        # Let demo students see the computed (draft) results anyway; a real
-        # college keeps the default and shows published results only.
-        SchoolSetting.objects.create(
-            school=self.school, key="result.show_unpublished_to_students", value=True
-        )
-        compute_results(self.term.id)
+    def compute(self, data):
+        # Oldest first: a later result builds its CGPA and attempts on the earlier ones.
+        for name in sorted(self.terms, key=lambda n: self.years[n].start_date):
+            compute_results(self.terms[name].pk)
+            if name in self.published:
+                TermResult.objects.filter(school=self.school, term=self.terms[name]).update(
+                    status=TermResult.Status.PUBLISHED,
+                    published_at=timezone.now() - timedelta(days=self.published[name]),
+                    published_by=self.office,
+                )
 
-    def write_manifest(self):
+    def write_manifest(self, data):
+        """One list of planted errors per term, keyed the way the engine keys them."""
+        planted = defaultdict(list)
+        for row in data["planted_errors"]:
+            rule, key = row.text("rule"), self.exam_key(row)
+            exam = row.lookup(self.exams, key, "exam")
+            number, other = row.text("admission_number", False), row.text("other_section", False)
+            if other:
+                pair = row.lookup(self.exams, (key[0], other, *key[2:]), "exam")
+                low, high = sorted((exam.pk, pair.pk))
+                fingerprint = f"{low}:{rule}:{high}"
+            elif number:
+                if number in self.left_out:
+                    row.fail("this planted error is on a student that --per-section left out")
+                fingerprint = f"{exam.pk}:{rule}:{row.lookup(self.enrolments, (key[0], number), 'enrolment').pk}"
+            else:
+                fingerprint = f"{exam.pk}:{rule}:-"
+            first, _, second = fingerprint.split(":")
+            term = self.terms[key[0]]
+            planted[term.pk].append(
+                {"rule": rule, "fingerprint": f"T{term.pk}:{rule}:{first}:{second}",
+                 "description": row.text("description", False)}
+            )
+        self.planted = [item for items in planted.values() for item in items]
+
         directory = settings.MEDIA_ROOT / "demo"
         directory.mkdir(parents=True, exist_ok=True)
-        for stale in directory.glob(f"planted-{CODE}-term*.json"):
+        for stale in directory.glob(f"planted-{self.school.code}-term*.json"):
             stale.unlink()  # left by a previous seed whose terms no longer exist
-        self.manifest_path = directory / f"planted-{CODE}-term{self.term.id}.json"
-        self.manifest_path.write_text(json.dumps(self.planted, indent=2), encoding="utf-8")
+        self.manifests = []
+        for term_id, items in planted.items():
+            path = directory / f"planted-{self.school.code}-term{term_id}.json"
+            path.write_text(json.dumps(items, indent=2), encoding="utf-8")
+            self.manifests.append(path)
 
     # --------------------------------------------------------------- report
 
     def report(self):
-        by_rule = {}
+        by_rule = defaultdict(int)
         for p in self.planted:
-            by_rule[p["rule"]] = by_rule.get(p["rule"], 0) + 1
+            by_rule[p["rule"]] += 1
         self.stdout.write(self.style.SUCCESS(
-            f"\nCreated the demo college at {timezone.localtime():%H:%M}: {len(DEPARTMENTS)} departments, "
-            f"{len(self.sections)} sections, {len(self.enrolments)} students, {len(self.exams)} papers, "
-            f"{len(self.marks)} marks."
+            f"\nCreated {self.school.name} at {timezone.localtime():%H:%M}: {len(self.departments)} departments, "
+            f"{len(self.students)} students, {len(self.exams)} papers, {self.mark_count} marks."
         ))
-        self.stdout.write(f"Planted {len(self.planted)} errors: "
-                          + ", ".join(f"{k} x{v}" for k, v in sorted(by_rule.items())))
-        self.stdout.write(f"Manifest: {self.manifest_path}\n")
-        self.stdout.write("Logins (password for all: " + PASSWORD + ")")
-        self.stdout.write(f"  Teachers ({len(self.teacher_logins)}): " + ", ".join(self.teacher_logins))
-        self.stdout.write(
-            f"  Students ({len(self.student_logins)}): student.cse001 ... student.cse{len(self.student_logins) // 3:03d}, "
-            "and the same for student.ece### and student.me###"
-        )
-        self.stdout.write(f"  Office (results, validation): {CODE}.principal")
+        if self.planted:
+            self.stdout.write(f"Planted {len(self.planted)} errors: "
+                              + ", ".join(f"{k} x{v}" for k, v in sorted(by_rule.items())))
+            for path in self.manifests:
+                self.stdout.write(f"Manifest: {path}")
+        if settings.DEMO_MODE:
+            self.stdout.write(f"\nLogins (DEMO_MODE, password for all: {settings.DEMO_PASSWORD})")
+        else:
+            path = settings.DEMO_CREDENTIALS_PATH
+            with open(path, "w", newline="", encoding="utf-8") as handle:
+                writer = csv.writer(handle)
+                writer.writerow(["username", "password"])
+                writer.writerows(self.credentials)
+            self.stdout.write(f"\nRandom passwords written once to {path}")
+        self.stdout.write(f"  Teachers ({len(self.teachers)}): " + ", ".join(self.teachers))
+        usernames = sorted(self.by_username)
+        if usernames:
+            self.stdout.write(f"  Students ({len(usernames)}): {usernames[0]} ... {usernames[-1]}")
+        self.stdout.write("  Office: " + ", ".join(self.staff_logins))
         self.stdout.write("  Django admin: create your own account with  python manage.py createsuperuser")

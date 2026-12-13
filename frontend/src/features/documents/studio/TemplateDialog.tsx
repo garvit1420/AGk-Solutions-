@@ -145,7 +145,7 @@ export function TemplateDialog({
           >
             <FileText className="size-8 text-primary" />
             <span className="text-sm font-medium">{file ? file.name : 'Choose or drop a .docx or .pdf file'}</span>
-            <span className="text-xs text-muted-foreground">An admit card, report card or ID card your institution already designed. Up to 15 MB.</span>
+            <span className="text-xs text-muted-foreground">An admit card, grade card or ID card your institution already designed. Up to 15 MB.</span>
           </button>
           <input
             ref={input}

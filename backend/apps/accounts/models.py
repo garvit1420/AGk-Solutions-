@@ -43,6 +43,18 @@ class UserManager(DjangoUserManager):
         return self.filter(school=school, role__in=STAFF_ROLES, is_active=True)
 
 
+class LoginThrottle(models.Model):
+    """Failed sign-ins for one username. See :mod:`apps.accounts.lockout`."""
+
+    username = models.CharField(max_length=150, unique=True)
+    failures = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    def __str__(self):
+        return self.username
+
+
 class User(AbstractUser):
     # Null only for platform superusers, who sit above every tenant.
     school = models.ForeignKey(
@@ -77,10 +89,10 @@ class User(AbstractUser):
         if self.is_superuser:
             if self.school_id is not None:
                 raise ValidationError(
-                    {"school": "Platform superusers must not belong to a school."}
+                    {"school": "Platform superusers must not belong to a college."}
                 )
         elif self.school_id is None:
-            raise ValidationError({"school": "A school is required for non-superusers."})
+            raise ValidationError({"school": "A college is required for non-superusers."})
 
     @property
     def is_school_staff(self):

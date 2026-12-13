@@ -11,10 +11,10 @@ import { FieldPicker, NumberField, Row, SelectField, TextField } from './control
 import { newId } from './useEditor'
 
 const OP_HELP: Record<ComputedOp, string> = {
-  sum: 'Adds the chosen values. “AB” (absent) counts as zero, as in the school’s result computation.',
+  sum: 'Adds the chosen values. “AB” (absent) counts as zero, as in the college’s result computation.',
   average: 'The mean of the chosen values.',
   percent: 'The value as a percentage of a maximum, e.g. total out of 500.',
-  grade: 'A grade from a percentage, using the school’s grade scale or your own bands.',
+  grade: 'A grade from a percentage, using the college’s grade scale or your own bands.',
   result: 'PASS when every chosen mark reaches the pass percentage, otherwise FAIL.',
   concat: 'Joins text, e.g. first and last name.',
   count: 'How many related records a document has, e.g. subjects taken.',
@@ -166,7 +166,7 @@ export function ComputedDialog({
         {draft.op === 'grade' && (
           <div className="grid gap-2 rounded-lg border p-3">
             <label className="flex items-center gap-2 text-sm">
-              <input type="radio" checked={!customBands} onChange={() => setCustomBands(false)} /> The school’s grade scale (from School setup)
+              <input type="radio" checked={!customBands} onChange={() => setCustomBands(false)} /> The college’s grade scale (from College setup)
             </label>
             <label className="flex items-center gap-2 text-sm">
               <input

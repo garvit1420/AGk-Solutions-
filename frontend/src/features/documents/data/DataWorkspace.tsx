@@ -121,7 +121,7 @@ export function DataWorkspace({
             }}
           />
           <Button variant="outline" size="sm" onClick={() => setSchoolOpen(true)}>
-            <Building2 /> Use school records
+            <Building2 /> Use college records
           </Button>
         </div>
 
@@ -215,7 +215,7 @@ function EmptyData({ onUpload, onSchool }: { onUpload: () => void; onSchool: () 
           <Plus /> Upload files
         </Button>
         <Button size="lg" variant="outline" onClick={onSchool}>
-          <Building2 /> Use school records
+          <Building2 /> Use college records
         </Button>
       </div>
     </div>

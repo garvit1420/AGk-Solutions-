@@ -33,6 +33,7 @@ const ONBOARDING_ROLES = new Set(['principal', 'admin'])
 
 export function StudentsPage() {
   const user = useCurrentUser()
+  const term = user.term_label
   const queryClient = useQueryClient()
   const canAdd = ONBOARDING_ROLES.has(user.role)
   // Teachers see only their own classes' students, and not the guardians' phone numbers.
@@ -91,7 +92,7 @@ export function StudentsPage() {
       </div>
 
       {classes.data && classes.data.length > 0 && (
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label="Class">
+        <div className="flex flex-wrap gap-2" role="tablist" aria-label={term}>
           {!isTeacher && (
             <Button
               role="tab"
@@ -100,7 +101,7 @@ export function StudentsPage() {
               variant={section === '' ? 'default' : 'outline'}
               onClick={() => pickClass('all')}
             >
-              All classes
+              All {term}s
             </Button>
           )}
           {classes.data.map((c) => (
@@ -112,8 +113,8 @@ export function StudentsPage() {
               variant={String(c.id) === section ? 'default' : 'outline'}
               onClick={() => pickClass(String(c.id))}
             >
-              {c.label.replace('Class ', '')}
-              {c.mine && ' (my class)'}
+              {c.label}
+              {c.mine && ' (my section)'}
               <span className="ml-1 opacity-70">· {c.students}</span>
             </Button>
           ))}
@@ -127,9 +128,9 @@ export function StudentsPage() {
               <div>
                 <h2 className="text-sm font-medium">Add students from Excel</h2>
                 <p className="text-xs text-muted-foreground">
-                  Download the template, fill one row per student (admission no., name, class,
+                  Download the template, fill one row per student (admission no., name, {term.toLowerCase()},
                   section), then upload it. A sheet with any invalid row is rejected whole, so
-                  nothing is half-imported. New classes and sections are created automatically.
+                  nothing is half-imported. New {term}s and sections are created automatically.
                 </p>
               </div>
               <a
@@ -151,7 +152,7 @@ export function StudentsPage() {
               }}
               onSuccess={(r) => {
                 const extras = [
-                  r.classes_created ? `${r.classes_created} new class(es)` : '',
+                  r.classes_created ? `${r.classes_created} new ${term.toLowerCase()}(s)` : '',
                   r.sections_created ? `${r.sections_created} new section(s)` : '',
                 ].filter(Boolean)
                 setNotice(

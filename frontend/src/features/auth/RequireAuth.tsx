@@ -28,13 +28,13 @@ export function RequireAuth() {
   if (!data.user.school) {
     return (
       <FullPageMessage
-        title="No school linked"
-        description="This account is not attached to a school. Platform administrators should use the Django admin."
+        title="No college linked"
+        description="This account is not attached to a college. Platform administrators should use the Django admin."
       />
     )
   }
 
-  if (data.user.must_change_password && location.pathname !== '/change-password') {
+  if (data.user.role !== 'student' && data.user.must_change_password && location.pathname !== '/change-password') {
     return <Navigate to="/change-password" replace />
   }
 

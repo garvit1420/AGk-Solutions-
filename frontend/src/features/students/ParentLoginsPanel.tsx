@@ -53,11 +53,11 @@ const PARENT_CONFIG: PanelConfig = {
   createUrl: '/parents/create-logins/',
   queryKey: 'parent-login-summary',
   button: 'Create parent logins',
-  unit: 'families',
+  unit: 'guardians',
   fileName: 'parent-logins.csv',
-  csvHeader: ['Username', 'Temporary password', 'Guardian', 'Phone', 'Children'],
-  columns: ['Guardian', 'Children'],
-  help: 'Parents sign in with the username below and a temporary password, then pay fees online. Siblings with the same guardian phone share one login.',
+  csvHeader: ['Username', 'Temporary password', 'Guardian', 'Phone', 'Students'],
+  columns: ['Guardian', 'Students'],
+  help: 'Parents sign in with the username below and a temporary password, then pay fees online. Students with the same guardian phone share one login.',
 }
 
 const STUDENT_CONFIG: PanelConfig = {
@@ -70,7 +70,7 @@ const STUDENT_CONFIG: PanelConfig = {
   fileName: 'student-logins.csv',
   csvHeader: ['Username', 'Temporary password', 'Student', 'Roll no.', 'Name'],
   columns: ['Student', 'Roll no.'],
-  help: 'Each student signs in with their own name as the username and their roll number as the password. They must choose a new password at first sign-in, then see their fees and report cards and can pay online.',
+  help: 'Each student gets a username and a random password, shown once here. They see their results and grade cards and can pay fees online. Only the college office can reset a password.',
 }
 
 export function ParentLoginsPanel() {

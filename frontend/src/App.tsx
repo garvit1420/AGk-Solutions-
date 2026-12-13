@@ -40,15 +40,27 @@ const router = createBrowserRouter([
             children: [
               {
                 index: true,
-                lazy: async () => ({ Component: (await import('@/features/student/StudentDashboardPage')).StudentDashboardPage }),
+                lazy: async () => ({ Component: (await import('@/features/student/MyResultsPage')).MyResultsPage }),
               },
               {
                 path: 'subjects/:subjectId',
                 lazy: async () => ({ Component: (await import('@/features/student/SubjectDetailPage')).SubjectDetailPage }),
               },
               {
-                path: 'analysis',
-                lazy: async () => ({ Component: (await import('@/features/student/StudyAnalysisPage')).StudyAnalysisPage }),
+                path: 'fees',
+                lazy: async () => ({ Component: (await import('@/features/student/FeesPage')).FeesPage }),
+              },
+              {
+                path: 'queries',
+                lazy: async () => ({ Component: (await import('@/features/student/QueriesPage')).QueriesPage }),
+              },
+              {
+                path: 'feedback',
+                lazy: async () => ({ Component: (await import('@/features/student/FeedbackPage')).FeedbackPage }),
+              },
+              {
+                path: 'profile',
+                lazy: async () => ({ Component: (await import('@/features/student/ProfilePage')).ProfilePage }),
               },
             ],
           },
@@ -67,11 +79,23 @@ const router = createBrowserRouter([
               },
               {
                 path: 'papers/:paperId',
-                lazy: async () => ({ Component: (await import('@/features/teacher/MarksEntryPage')).MarksEntryPage }),
+                lazy: async () => ({ Component: (await import('@/features/teacher/PaperPage')).PaperPage }),
               },
               {
                 path: 'results',
                 lazy: async () => ({ Component: (await import('@/features/teacher/ResultsPage')).TeacherResultsPage }),
+              },
+              {
+                path: 'queries',
+                lazy: async () => ({ Component: (await import('@/features/teacher/QueryInboxPage')).QueryInboxPage }),
+              },
+              {
+                path: 'queries/:queryId',
+                lazy: async () => ({ Component: (await import('@/features/teacher/QueryReviewPage')).QueryReviewPage }),
+              },
+              {
+                path: 'photos',
+                lazy: async () => ({ Component: (await import('@/features/teacher/PhotosPage')).PhotosPage }),
               },
             ],
           },

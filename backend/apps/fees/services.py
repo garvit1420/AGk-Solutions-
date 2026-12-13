@@ -64,7 +64,7 @@ def decide(school, class_number, outstanding):
         return ExamEligibility.Decision.BLOCKED, f"Rs. {outstanding} fees outstanding"
     return (
         ExamEligibility.Decision.RESULT_WITHHELD,
-        f"Rs. {outstanding} fees outstanding; may sit exams, report card withheld",
+        f"Rs. {outstanding} fees outstanding; may sit exams, grade card withheld",
     )
 
 
@@ -126,8 +126,12 @@ def record_payment(school, enrolment, amount, *, mode, reference="", user=None, 
 
 
 @transaction.atomic
-def apply_payment(school, enrolment, amount, *, mode, reference="", user=None, is_demo=False):
+def apply_payment(
+    school, enrolment, amount, *, mode, reference="", user=None, is_demo=False, demand_ids=()
+):
     """Like :func:`record_payment`, but also returns the receipt it issued.
+
+    Demands in ``demand_ids`` are settled first, then the oldest.
 
     Returns ``(receipt, unapplied)``. The receipt is ``None`` when nothing was
     owed, so no receipt (and no entry in the principal's feed) is created for it.
@@ -148,7 +152,8 @@ def apply_payment(school, enrolment, amount, *, mode, reference="", user=None, i
         balance_after=owed_before - applied_total,
         is_demo=is_demo,
     )
-    demands = FeeDemand.objects.filter(school=school, enrolment=enrolment).order_by("due_date", "id")
+    demands = list(FeeDemand.objects.filter(school=school, enrolment=enrolment).order_by("due_date", "id"))
+    demands.sort(key=lambda demand: demand.pk not in demand_ids)  # stable: chosen ones first
     for demand in demands:
         if remaining <= ZERO:
             break
@@ -246,7 +251,7 @@ def send_fee_reminders(school, term):
         consequence = (
             "Your ward will not be permitted to sit the examinations until the dues are cleared."
             if decision == ExamEligibility.Decision.BLOCKED
-            else "The report card will be withheld until the dues are cleared."
+            else "The grade card will be withheld until the dues are cleared."
         )
         send_mail(
             subject=f"{school.name}: fee reminder before {term.name}",
@@ -254,7 +259,7 @@ def send_fee_reminders(school, term):
                 f"Dear {enrolment.student.guardian_name or 'Parent/Guardian'},\n\n"
                 f"Fees of Rs. {amount} are outstanding for {enrolment.student.full_name} "
                 f"({enrolment.section}). {consequence}\n\n"
-                f"Please contact the school office if you have already paid.\n\n"
+                f"Please contact the college office if you have already paid.\n\n"
                 f"{school.name}"
             ),
             from_email=None,

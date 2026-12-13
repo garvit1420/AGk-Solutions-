@@ -36,6 +36,7 @@ class TenantModel(TimeStampedModel):
 
     school = models.ForeignKey(
         "schools.School",
+        verbose_name="college",
         on_delete=models.CASCADE,
         related_name="%(app_label)s_%(class)s_set",
     )

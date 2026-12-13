@@ -11,6 +11,7 @@ venv/
 *.sqlite3-journal
 /media/
 /private_media/
+demo_credentials.csv
 /staticfiles/
 
 # Tooling

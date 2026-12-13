@@ -1,3 +1,6 @@
+import csv
+import io
+
 from django.db.models import Count, OuterRef, Q, Subquery
 from django.http import HttpResponse
 from rest_framework.decorators import action
@@ -247,7 +250,19 @@ class StudentLoginCreateView(APIView):
                 target_model="accounts.User",
                 after={"logins": len(logins)},
             )
-        return Response({"created": len(logins), "logins": logins, **guardians.student_summary(school)})
+        # The only copy of these passwords: offered once as a file to hand out.
+        sheet = io.StringIO()
+        writer = csv.writer(sheet)
+        writer.writerow(["username", "password"])
+        writer.writerows([row["username"], row["password"]] for row in logins)
+        return Response(
+            {
+                "created": len(logins),
+                "logins": logins,
+                "csv": sheet.getvalue(),
+                **guardians.student_summary(school),
+            }
+        )
 
 
 class ParentLoginCreateView(APIView):

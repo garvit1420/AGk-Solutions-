@@ -21,7 +21,8 @@ import {
   Sparkles,
 } from 'lucide-react'
 
-import { Button, buttonVariants } from '@/components/ui/button'
+import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button-variants'
 import { cn } from '@/lib/utils'
 
 import { approveDocument, approveRun, keys, useRun, useRunDocuments, useRuns } from '../api'
@@ -338,7 +339,7 @@ function RunView({
           <div className="mx-3 mb-3 flex items-center gap-3 rounded-xl border bg-background px-4 py-2.5 text-sm">
             <Award className="size-4 text-primary" />
             <span className="flex-1 text-muted-foreground">
-              Results reach parents through the school’s publication workflow. Approving drafts here does not publish them.
+              Results reach parents through the college’s publication workflow. Approving drafts here does not publish them.
             </span>
             <Link to="/results" className="font-medium text-primary hover:underline">
               Open Results

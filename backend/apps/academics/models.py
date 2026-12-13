@@ -27,11 +27,12 @@ class Subject(TenantModel):
     """A subject as taught to one class level."""
 
     class Kind(models.TextChoices):
-        SCHOLASTIC = "scholastic", "Scholastic"
-        CO_SCHOLASTIC = "co_scholastic", "Co-Scholastic"
+        SCHOLASTIC = "scholastic", "Academic"
+        CO_SCHOLASTIC = "co_scholastic", "Co-curricular"
 
     class_level = models.ForeignKey(
-        "schools.ClassLevel", on_delete=models.CASCADE, related_name="subjects"
+        "schools.ClassLevel",
+        verbose_name="semester", on_delete=models.CASCADE, related_name="subjects"
     )
     department = models.ForeignKey(
         "schools.Department",
@@ -48,8 +49,18 @@ class Subject(TenantModel):
         default=False,
         help_text="Optional subjects are not expected for every student.",
     )
+
+    class CourseType(models.TextChoices):
+        THEORY = "theory", "Theory"
+        PRACTICAL = "practical", "Practical"
+        PROJECT = "project", "Project"
+
+    credits = models.DecimalField(
+        max_digits=3, decimal_places=1, default=Decimal("3"), validators=[MinValueValidator(0)]
+    )
+    course_type = models.CharField(max_length=10, choices=CourseType.choices, default=CourseType.THEORY)
     display_order = models.PositiveSmallIntegerField(
-        default=0, help_text="Row order on the report card."
+        default=0, help_text="Row order on the grade card."
     )
     is_active = models.BooleanField(default=True)
 
@@ -80,8 +91,9 @@ class ExamScheme(TenantModel):
     )
     class_levels = models.ManyToManyField(
         "schools.ClassLevel",
+        verbose_name="semesters",
         related_name="exam_schemes",
-        help_text="Class levels assessed under this scheme.",
+        help_text="Semesters assessed under this scheme.",
     )
     passing_percent = models.DecimalField(
         max_digits=5,
@@ -171,6 +183,18 @@ class AssessmentComponent(TenantModel):
     )
     sequence = models.PositiveSmallIntegerField(default=1)
     is_practical = models.BooleanField(default=False)
+
+    class Part(models.TextChoices):
+        INTERNAL = "internal", "Internal"
+        EXTERNAL = "external", "External"
+        PRACTICAL = "practical", "Practical"
+
+    part = models.CharField(
+        max_length=10,
+        choices=Part.choices,
+        blank=True,
+        help_text="Tabulation column. Left blank, it is worked out from the name.",
+    )
     counts_toward_total = models.BooleanField(
         default=True,
         help_text="Unset for components recorded for information only.",
@@ -186,6 +210,20 @@ class AssessmentComponent(TenantModel):
 
     def __str__(self):
         return f"{self.term.name} - {self.name} (max {self.max_marks})"
+
+    def save(self, *args, **kwargs):
+        if not self.part:
+            self.part = self.guess_part(self.name, self.code, self.is_practical)
+        super().save(*args, **kwargs)
+
+    @staticmethod
+    def guess_part(name, code, is_practical):
+        text = f"{name} {code}".lower()
+        if is_practical or "practical" in text:
+            return "practical"
+        if any(word in text for word in ("mid", "internal", "periodic", "unit", "assignment")):
+            return "internal"
+        return "external"
 
 
 class GradeScale(TenantModel):
@@ -242,6 +280,9 @@ class GradeBand(TenantModel):
     )
     description = models.CharField(max_length=60, blank=True)
     is_pass = models.BooleanField(default=True)
+    grade_point = models.DecimalField(
+        max_digits=3, decimal_places=1, null=True, blank=True, validators=[MinValueValidator(0)]
+    )
 
     class Meta:
         ordering = ["grade_scale", "-min_percent"]
@@ -319,5 +360,5 @@ class TeacherAssignment(TenantModel):
         if self.subject_id and self.section_id:
             if self.subject.class_level_id != self.section.class_level_id:
                 raise ValidationError(
-                    {"subject": "This subject belongs to a different class level."}
+                    {"subject": "This subject belongs to a different semester."}
                 )

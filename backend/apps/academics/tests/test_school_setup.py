@@ -4,7 +4,9 @@ from django.contrib.auth import get_user_model
 from rest_framework.test import APITestCase
 
 from apps.academics.models import (
+    AssessmentComponent,
     ExamScheme,
+    GradeBand,
     GradeScale,
     Subject,
     TeacherAssignment,
@@ -259,7 +261,7 @@ class SetupTests(APITestCase):
         self.post("subjects/", {"class_levels": [self.level7.pk], "subjects": ["English"]})
         self.make_scheme()
         r = self.post("papers/")
-        self.assertTrue(any("Class 6" in w and "no subjects" in w for w in r.json()["warnings"]), r.json())
+        self.assertTrue(any("Semester 6" in w and "no subjects" in w for w in r.json()["warnings"]), r.json())
         self.assertFalse(Exam.objects.filter(section__class_level=self.level6).exists())
 
     def test_co_scholastic_and_retired_subjects_get_no_papers(self):
@@ -308,3 +310,25 @@ class SetupTests(APITestCase):
         self.make_subjects(("English",))
         classes = {c["number"]: c for c in self.get_status()["classes"]}
         self.assertEqual((classes[7]["sections"], classes[7]["subjects"], classes[7]["scheme"]), (2, 1, None))
+
+    def test_papers_get_a_part_and_the_default_scale_gets_grade_points(self):
+        self.make_year()
+        self.make_subjects()
+        terms = [
+            {
+                "name": "Term 1",
+                "weight_percent": "100",
+                "components": [
+                    {"name": "Midterm", "max_marks": "30"},
+                    {"name": "Final", "max_marks": "70"},
+                    # A name the guess cannot read, so the college says what it is.
+                    {"name": "Viva", "max_marks": "20", "part": "practical"},
+                ],
+            }
+        ]
+        self.assertEqual(self.make_scheme(terms=terms).status_code, 201)
+        parts = dict(AssessmentComponent.objects.values_list("name", "part"))
+        self.assertEqual(parts, {"Midterm": "internal", "Final": "external", "Viva": "practical"})
+        points = dict(GradeBand.objects.filter(school=self.school).values_list("grade", "grade_point"))
+        self.assertEqual((points["A1"], points["D"], points["E"]), (10, 4, 0))
+        self.assertNotIn("CBSE", GradeScale.objects.get(school=self.school).name)

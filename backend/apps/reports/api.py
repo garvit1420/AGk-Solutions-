@@ -49,7 +49,7 @@ def _require_own_section(request, section):
     teacher may print them for their own section only."""
     role = request.user.role
     if role == Role.SUBJECT_TEACHER or (role == Role.CLASS_TEACHER and section.class_teacher_id != request.user.id):
-        raise PermissionDenied("You can print this only for the section you are the class teacher of.")
+        raise PermissionDenied("You can print this only for the section you are the class coordinator of.")
 
 
 class ComputeResultsView(APIView):
