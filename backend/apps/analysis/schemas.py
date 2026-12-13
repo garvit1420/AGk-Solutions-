@@ -60,6 +60,10 @@ class ImprovementArea(Strict):
     repeated: bool = False
 
 
+class AssistantReply(Strict):
+    reply: str = Field(min_length=1, max_length=20000)
+
+
 class AggregateOut(Strict):
     summary: str = Field(min_length=1, max_length=2000)
     topics: list[Topic] = Field(max_length=60)

@@ -22,6 +22,10 @@ Results cannot be published while a blocking discrepancy is open. Publishing re-
 - **Study analysis**: an AI estimate of weak topics, run by the teacher on the paper page, edited if needed and then released to students. It never changes marks.
 - **Student portal**: semester marks with SGPA/CGPA and backlogs, statistics, fees (Razorpay test mode or a simulated gateway), queries (discrepancy, re-evaluation, answer sheet viewing, profile correction), released feedback, and a provisional marksheet PDF that anyone can check at `/verify/<code>/`.
 
+## Student study assistant
+
+The student Feedback page has a chat assistant. It sends the configured provider only the student's published marks and released feedback, with names, roll and enrolment numbers, email and phone removed. It uses the same `ai.provider`, `ai.model`, `ai.allow_external`, `AI_API_KEY` and `AI_BASE_URL` as study analysis. When those are not set up, it answers with a rule-based summary. `ai.student_chat_daily_limit` (default 15) caps messages per student per day.
+
 ## 2. Roles
 
 | Role | Signs in to |

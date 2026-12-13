@@ -6,6 +6,7 @@ import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { AnalysisResultView } from '@/features/analysis/AnalysisResultView'
+import { StudyAssistant } from '@/features/student/StudyAssistant'
 import { apiFetch } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import type { FeedbackDetail, FeedbackRow, Weakness } from '@/types/college'
@@ -27,8 +28,9 @@ export function FeedbackPage() {
     <div className="grid gap-4">
       <PageHeader
         title="Feedback"
-        description="What your teacher released after checking an AI reading of your answer sheet."
+        description="Feedback your teachers have released, and an AI study assistant."
       />
+      <h2 className="text-base font-semibold">Teacher-released feedback</h2>
       <ErrorAlert error={list.error} fallback="Could not load your feedback." />
       {list.isPending && <Skeleton className="h-64 rounded-xl" />}
       {list.data?.results.length === 0 && (
@@ -95,6 +97,7 @@ export function FeedbackPage() {
           </div>
         </div>
       )}
+      <StudyAssistant />
     </div>
   )
 }

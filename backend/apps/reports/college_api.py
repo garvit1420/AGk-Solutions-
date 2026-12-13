@@ -24,13 +24,19 @@ from .models import TermResult
 from .services import stats, tabulation
 
 
+def results_on_hold(school, student):
+    """Whether unpaid fees currently hide this student's results from them."""
+    if not (get_setting(school, "fees.block_results") and get_setting(school, "feature.fees")):
+        return False
+    enrolment = current_enrolment(student)
+    return bool(enrolment and total_outstanding(school, enrolment) > 0)
+
+
 def visible_results(request):
     """The signed-in student's results that they are allowed to see."""
     school = school_of(request)
-    if get_setting(school, "fees.block_results") and get_setting(school, "feature.fees"):
-        enrolment = current_enrolment(request.student)
-        if enrolment and total_outstanding(school, enrolment) > 0:
-            raise PermissionDenied("Your results are on hold until your fee dues are cleared.")
+    if results_on_hold(school, request.student):
+        raise PermissionDenied("Your results are on hold until your fee dues are cleared.")
     results = TermResult.objects.filter(
         school=school, enrolment__student=request.student
     ).select_related("term", "school")

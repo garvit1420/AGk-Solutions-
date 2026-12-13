@@ -145,6 +145,7 @@ class FakeProvider(Provider):
     model = "fake-1"
 
     DEFAULTS = {
+        "AssistantReply": {"reply": "Start with your weakest subject. This advice is AI-generated."},
         "QuestionsOut": {
             "questions": [
                 {"no": "1", "text": "Define a stack.", "max_marks": 5, "topic": "Stacks"},

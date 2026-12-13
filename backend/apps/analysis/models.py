@@ -172,3 +172,30 @@ class StudentWeakness(TenantModel):
 
     def __str__(self):
         return f"{self.topic} x{self.times_seen}"
+
+
+class StudyChatMessage(TenantModel):
+    """One turn of a student's private chat with the study assistant.
+
+    Clearing the chat blanks today's rows rather than deleting them, so the
+    daily limit cannot be reset by clearing.
+    """
+
+    class Role(models.TextChoices):
+        USER = "user", "Student"
+        ASSISTANT = "assistant", "Assistant"
+
+    student = models.ForeignKey(
+        "schools.Student", on_delete=models.CASCADE, related_name="study_chat_messages"
+    )
+    role = models.CharField(max_length=10, choices=Role.choices)
+    content = models.TextField(blank=True)
+    cleared = models.BooleanField(default=False)
+
+    class Meta:
+        ordering = ["created_at", "id"]
+        indexes = [models.Index(fields=["student", "created_at"], name="chat_student_created_idx")]
+
+    def __str__(self):
+        return f"{self.role} message {self.pk}"
+

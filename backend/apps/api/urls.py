@@ -1,8 +1,10 @@
+from django.db import transaction
 from django.urls import include, path
 from rest_framework.routers import DefaultRouter
 
 from apps.academics import api as academics_api
 from apps.analysis import views as analysis_views
+from apps.analysis.assistant import api as assistant_api
 from apps.academics import school_setup_api, teaching_api
 from apps.exams import api as exams_api
 from apps.exams import teacher_api
@@ -130,6 +132,13 @@ urlpatterns = [
     path("teacher/results/", college_api.TeacherResultsView.as_view(), name="teacher-results"),
     path("results/<int:pk>/feedback/", college_api.ResultFeedbackView.as_view(), name="result-feedback"),
     # AI study analysis (students only)
+    path("me/assistant/messages/", assistant_api.MessagesView.as_view(), name="assistant-messages"),
+    # Outside the request transaction: a slow model call must not hold the database.
+    path(
+        "me/assistant/chat/",
+        transaction.non_atomic_requests(assistant_api.ChatView.as_view()),
+        name="assistant-chat",
+    ),
     path("me/feedback/", analysis_views.MyFeedbackListView.as_view(), name="my-feedback"),
     path("me/feedback/<int:pk>/", analysis_views.MyFeedbackDetailView.as_view(), name="my-feedback-detail"),
     path("papers/<int:pk>/analysis-batches/", analysis_views.PaperBatchView.as_view(), name="analysis-batches"),

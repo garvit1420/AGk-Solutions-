@@ -54,6 +54,8 @@ REGISTRY: dict[str, Spec] = {
     "ai.provider": Spec("choice", "disabled", group="ai", choices=AI_PROVIDERS),
     "ai.model": Spec("str", "", 0, 80, "ai"),
     "ai.allow_external": Spec("bool", False, group="ai"),
+    # Messages one student may send the study assistant per day. 0 turns it off.
+    "ai.student_chat_daily_limit": Spec("int", 15, 0, 500, "ai"),
     "analysis.max_pages": Spec("int", 20, 1, 100, "analysis"),
     "analysis.max_file_mb": Spec("int", 10, 1, 50, "analysis"),
     "analysis.daily_cap": Spec("int", 3, 0, 100, "analysis"),

@@ -198,3 +198,17 @@ export interface FeedbackDetail extends FeedbackRow {
   teacher_note: string
   edited: boolean
 }
+
+export interface AssistantMessage {
+  id: number
+  role: 'user' | 'assistant'
+  content: string
+  created_at: string
+}
+
+export interface AssistantHistory {
+  results: AssistantMessage[]
+  limit: number
+  remaining: number
+  ai_active: boolean
+}
