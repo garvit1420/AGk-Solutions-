@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { AlertCircle, ChevronLeft, ChevronRight, Download, Fingerprint, Loader2, RefreshCw, Search, Star, Trash2, Upload } from 'lucide-react'
 
 import { Select } from '@/components/common'
@@ -55,7 +56,9 @@ export function SourceView({
   const [query, setQuery] = useState('')
   const [search, setSearch] = useState('')
   const [busy, setBusy] = useState<string | null>(null)
+  const [picked, setPicked] = useState<Set<number>>(new Set())
   const replaceInput = useRef<HTMLInputElement>(null)
+  const client = useQueryClient()
   useEffect(() => {
     const t = window.setTimeout(() => {
       setSearch(query.trim())
@@ -110,6 +113,24 @@ export function SourceView({
       if (!window.confirm(`Remove “${source.name}” from this project?${used}`)) return
       onProject(await deleteSource(source.id))
       onDeleted()
+    })
+
+  const deleteRows = () =>
+    act('delete-rows', async () => {
+      const rows = [...picked]
+      if (!window.confirm(`Delete ${rows.length} ${rows.length === 1 ? 'row' : 'rows'} from “${source.name}”? Replacing the file brings them back.`)) return
+      const result = await updateSource(source.id, { delete_rows: rows })
+      onProject(result.project)
+      setPicked(new Set())
+      void client.invalidateQueries({ queryKey: ['documents', 'source', source.id] })
+    })
+
+  const togglePicked = (row: number) =>
+    setPicked((prev) => {
+      const next = new Set(prev)
+      if (next.has(row)) next.delete(row)
+      else next.add(row)
+      return next
     })
 
   const makePrimary = () =>
@@ -290,6 +311,11 @@ export function SourceView({
               <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground" />
               <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Search" className="h-8 w-56 rounded-lg border pr-2 pl-8 text-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/40" />
             </label>
+            {picked.size > 0 && (
+              <Button variant="destructive" size="sm" disabled={busy !== null} onClick={() => void deleteRows()}>
+                {busy === 'delete-rows' ? <Loader2 className="animate-spin" /> : <Trash2 />} Delete {picked.size} {picked.size === 1 ? 'row' : 'rows'}
+              </Button>
+            )}
             <span className="text-xs text-muted-foreground tabular-nums">
               {total ? `${offset + 1}–${Math.min(offset + PAGE, total)} of ${total}` : '0'}
             </span>
@@ -319,6 +345,24 @@ export function SourceView({
               <table className="w-full text-sm">
                 <thead className="sticky top-0 bg-muted/80 backdrop-blur">
                   <tr>
+                    <th className="w-10 px-3 py-2">
+                      <input
+                        type="checkbox"
+                        aria-label="Select all rows on this page"
+                        disabled={!data?.records.length}
+                        checked={!!data?.records.length && data.records.every((r) => picked.has(Number(r._row)))}
+                        onChange={(e) =>
+                          setPicked((prev) => {
+                            const next = new Set(prev)
+                            for (const r of data?.records ?? []) {
+                              if (e.target.checked) next.add(Number(r._row))
+                              else next.delete(Number(r._row))
+                            }
+                            return next
+                          })
+                        }
+                      />
+                    </th>
                     <th className="w-12 px-3 py-2 text-left text-xs font-medium text-muted-foreground">Row</th>
                     {columns.map((c) => (
                       <th key={c.key} className="px-3 py-2 text-left text-xs font-medium whitespace-nowrap">
@@ -329,7 +373,10 @@ export function SourceView({
                 </thead>
                 <tbody>
                   {data?.records.map((r) => (
-                    <tr key={String(r._row)} className="border-t hover:bg-muted/30">
+                    <tr key={String(r._row)} className={cn('border-t hover:bg-muted/30', picked.has(Number(r._row)) && 'bg-red-50 hover:bg-red-50')}>
+                      <td className="px-3 py-1.5">
+                        <input type="checkbox" aria-label={`Select row ${String(r._row)}`} checked={picked.has(Number(r._row))} onChange={() => togglePicked(Number(r._row))} />
+                      </td>
                       <td className="px-3 py-1.5 text-xs text-muted-foreground tabular-nums">{String(r._row ?? '')}</td>
                       {columns.map((c) => (
                         <td key={c.key} className="max-w-64 truncate px-3 py-1.5 whitespace-nowrap">

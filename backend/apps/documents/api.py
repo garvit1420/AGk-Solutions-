@@ -434,6 +434,12 @@ class SourceDetailView(UploadThrottled):
             source.name = name[:160]
             source.save(update_fields=["name", "updated_at"])
             services.touch(project, request.user)
+        if "delete_rows" in request.data:
+            try:
+                row_numbers = [int(r) for r in request.data["delete_rows"]]
+            except (TypeError, ValueError):
+                raise ValidationError({"delete_rows": "Give row numbers."}) from None
+            source = services.delete_source_rows(project, source, request.user, row_numbers)
         options = {k: request.data[k] for k in ("sheet", "header_row", "keep_serial_rows") if k in request.data}
         if options:
             if "keep_serial_rows" in options:

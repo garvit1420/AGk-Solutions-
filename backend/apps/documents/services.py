@@ -25,6 +25,7 @@ from .engine.keys import normalise_key
 from .engine.model import Column
 from .models import DataSource, DocumentAsset, DocumentProject, GeneratedDocument, GenerationRun
 from .sources import SourceError, extractor_for
+from .sources.base import profile_columns
 from .sources.images import normalise_image
 from .sources.school import extract_school_dataset
 
@@ -160,6 +161,21 @@ def re_extract(project, source, user, options):
         data = handle.read()
     upload = SimpleUploadedFile(source.original_filename or "source.xlsx", data)
     return ingest_upload(project, [upload], user, options, source=source)
+
+
+def delete_source_rows(project, source, user, row_numbers):
+    """Drops the chosen records by their row number and recounts the columns."""
+    drop = set(row_numbers)
+    source.records = [r for r in source.records if r.get("_row") not in drop]
+    source.columns = profile_columns(
+        [c["key"] for c in source.columns],
+        [c.get("label", c["key"]) for c in source.columns],
+        source.records,
+    )
+    source.record_count = len(source.records)
+    source.save(update_fields=["records", "columns", "record_count", "updated_at"])
+    touch(project, user)
+    return source
 
 
 # -- specification ------------------------------------------------------------------
