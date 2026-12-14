@@ -126,6 +126,11 @@ class StudyUpload(TenantModel):
     mime = models.CharField(max_length=40)
     size_bytes = models.PositiveIntegerField()
     pages = models.PositiveSmallIntegerField(default=1)
+    # What was read from the file, so the teacher can compare it with the file.
+    extracted_text = models.TextField(blank=True)
+    # The teacher saw this text, and may have corrected it, before sending it. It
+    # is then what gets read, not the file.
+    text_reviewed = models.BooleanField(default=False)
     deleted_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

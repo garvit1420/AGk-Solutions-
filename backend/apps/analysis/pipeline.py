@@ -26,7 +26,7 @@ from apps.core.settings_registry import load_settings
 
 from . import files, ocr, render
 from .llm import provider as providers
-from .models import AnalysisBatch, StudentWeakness, StudyAnalysis, StudyAnalysisStep
+from .models import AnalysisBatch, StudentWeakness, StudyAnalysis, StudyAnalysisStep, StudyUpload
 from .schemas import AggregateOut, AnswersOut, EvaluationOut, QuestionsOut
 
 logger = logging.getLogger(__name__)
@@ -164,26 +164,38 @@ def _question_key(number):
     return re.sub(r"[^a-z0-9]", "", number.lower().removeprefix("q"))
 
 
+def read_file(data, mime, use_ocr, check=lambda: None):
+    """The page images of one file and the text read from it."""
+    images, text = render.to_images(data, mime, max_side=OCR_SIDE if use_ocr else render.MAX_SIDE)
+    # With OCR every page is read from its image: a scanner's watermark can give a
+    # PDF a text layer that holds none of the writing.
+    if use_ocr:
+        read = []
+        for _, image in images:
+            check()
+            read.append(ocr.read(image))
+        text = "\n\n".join(part for part in read if part)
+    return images, (text or "")[:MAX_TEXT]
+
+
 def _load_pages(run, detail):
     pages = {"question_paper": ([], []), "answer_sheet": ([], [])}
     shared = run.analysis.batch.uploads.all() if run.analysis.batch_id else []
     use_ocr = run.config["ai.ocr"]
     for upload in [*shared, *run.analysis.uploads.order_by("kind", "sequence")]:
-        images, text = render.to_images(
-            files.read(upload), upload.mime, max_side=OCR_SIDE if use_ocr else render.MAX_SIDE
-        )
+        if upload.text_reviewed:
+            # The teacher's text stands in for the file.
+            images, text = [], upload.extracted_text
+        else:
+            images, text = read_file(files.read(upload), upload.mime, use_ocr, run.check)
+            StudyUpload.objects.filter(pk=upload.pk).update(extracted_text=text)
         pages[upload.kind][0].extend(images)
-        # With OCR every page is read from its image: a scanner's watermark can
-        # give a PDF a text layer that holds none of the writing.
-        if text and not use_ocr:
+        if text:
             pages[upload.kind][1].append(text)
     for kind, (images, _) in pages.items():
         detail[f"{kind}_pages"] = len(images)
     if use_ocr:
         for kind, (images, text) in pages.items():
-            for _, image in images:
-                run.check()
-                text.append(ocr.read(image))
             found = "".join(text)
             detail[f"{kind}_ocr_chars"] = len(found)
             if not found:

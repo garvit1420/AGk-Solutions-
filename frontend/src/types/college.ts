@@ -200,6 +200,17 @@ export interface AnalysisReview extends BatchItem {
   current_mark: string | null
   /** Null once the scanned sheet is no longer stored. */
   sheet_mime: string | null
+  uploads: {
+    kind: 'question_paper' | 'answer_sheet'
+    name: string
+    /** Null once the file is no longer stored. */
+    mime: string | null
+    text: string
+    /** The teacher saw, and may have corrected, the text before sending it. */
+    reviewed: boolean
+  }[]
+  syllabus: string
+  instructions: string
 }
 
 export interface FeedbackRow {

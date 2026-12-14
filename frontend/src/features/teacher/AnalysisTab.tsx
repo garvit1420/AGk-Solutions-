@@ -119,6 +119,10 @@ function UploadForm({
   // Keyed by the file itself, so removing one row cannot shift another's number.
   const [typed, setTyped] = useState(() => new Map<File, string>())
   const rollOf = (file: File) => typed.get(file) ?? rollFromName(file.name)
+  // What was read from each file, as the teacher has corrected it.
+  const [texts, setTexts] = useState(() => new Map<File, string>())
+  const chosen = [...question, ...sheets]
+  const unread = chosen.filter((file) => !texts.has(file))
   const names = new Map(setup.roster.map((r) => [String(r.roll_no), r.name]))
   const ready = question.length === 1 && sheets.length > 0 && sheets.every((f) => names.has(rollOf(f)))
 
@@ -126,6 +130,8 @@ function UploadForm({
     mutationFn: () => {
       const form = new FormData()
       form.set('kind', kind)
+      form.set('question_text', question[0] ? (texts.get(question[0]) ?? '') : '')
+      for (const file of sheets) form.append('sheet_texts', texts.get(file) ?? '')
       form.set('syllabus', syllabus)
       form.set('instructions', instructions)
       for (const file of question) form.set('question_paper', file)
@@ -138,9 +144,22 @@ function UploadForm({
     onSuccess: (batch) => {
       setQuestion([])
       setSheets([])
+      setTexts(new Map())
       onStarted(batch.id)
       void queryClient.invalidateQueries({ queryKey: ['analysis-batches', paperId] })
     },
+  })
+  const extract = useMutation({
+    mutationFn: async (files: File[]) => {
+      const form = new FormData()
+      for (const file of files) form.append('files', file)
+      const { results } = await apiFetch<{ results: { text: string }[] }>(`/papers/${paperId}/extract-text/`, {
+        method: 'POST',
+        body: form,
+      })
+      return files.map((file, i) => [file, results[i]?.text ?? ''] as const)
+    },
+    onSuccess: (read) => setTexts((current) => new Map([...current, ...read])),
   })
   const rowErrors = submit.error instanceof ApiError ? submit.error.rowErrors : []
 
@@ -226,10 +245,49 @@ function UploadForm({
             </TableBody>
           </Table>
         )}
-        <Button className="w-fit" disabled={!ready || submit.isPending} onClick={() => submit.mutate()}>
-          {submit.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Upload aria-hidden />}
-          {kind === 'marking' ? 'Check' : 'Analyse'} {sheets.length || ''}
-        </Button>
+        {chosen.some((file) => texts.has(file)) && (
+          <div className="grid gap-2">
+            <p className="text-sm text-muted-foreground">
+              Correct anything that was read wrongly. This text is what gets checked.
+            </p>
+            {chosen
+              .filter((file) => texts.has(file))
+              .map((file, i) => (
+                <details key={`${file.name}-${i}`} className="rounded-xl border p-3">
+                  <summary className="cursor-pointer">
+                    {file === question[0] ? 'Question paper' : 'Answer sheet'}{' '}
+                    <span className="text-muted-foreground">· {file.name}</span>
+                  </summary>
+                  <Textarea
+                    aria-label={`Text read from ${file.name}`}
+                    className="mt-3"
+                    rows={10}
+                    maxLength={20000}
+                    value={texts.get(file)}
+                    onChange={(e) => setTexts(new Map(texts).set(file, e.target.value))}
+                  />
+                  {!texts.get(file)?.trim() && (
+                    <p className="text-sm text-muted-foreground">Nothing here, so the file itself will be read.</p>
+                  )}
+                </details>
+              ))}
+          </div>
+        )}
+        <ErrorAlert error={extract.error} fallback="Could not read the files." />
+        <div className="flex flex-wrap gap-2">
+          <Button
+            variant="outline"
+            disabled={unread.length === 0 || extract.isPending}
+            onClick={() => extract.mutate(unread)}
+          >
+            {extract.isPending && <Loader2 className="animate-spin" aria-hidden />}
+            Extract text
+          </Button>
+          <Button disabled={!ready || submit.isPending || extract.isPending} onClick={() => submit.mutate()}>
+            {submit.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Upload aria-hidden />}
+            {kind === 'marking' ? 'Check' : 'Analyse'} {sheets.length || ''}
+          </Button>
+        </div>
       </CardContent>
     </Card>
   )
@@ -299,9 +357,17 @@ function Batch({ id, paperId, marking }: { id: number; paperId: number; marking:
                   </TableCell>
                 )}
                 <TableCell className="text-right">
-                  {(item.status === 'done' || item.status === 'released') && (
+                  {(item.status === 'done' || item.status === 'released' || item.status === 'failed') && (
                     <Button size="sm" variant="outline" onClick={() => setReviewing(item.id)}>
-                      {marking ? (item.marks_approved ? 'View' : 'Check') : item.status === 'done' ? 'Review' : 'View'}
+                      {item.status === 'failed'
+                        ? 'See upload'
+                        : marking
+                          ? item.marks_approved
+                            ? 'View'
+                            : 'Check'
+                          : item.status === 'done'
+                            ? 'Review'
+                            : 'View'}
                     </Button>
                   )}
                 </TableCell>
@@ -359,6 +425,7 @@ function Review({ id, marking, onClose }: { id: number; marking: boolean; onClos
     >
       <ErrorAlert error={detail.error} />
       {detail.isPending && <Skeleton className="h-64" />}
+      {data && <Uploaded analysis={data} withSheet={!marking || !data.result_json} />}
       {data?.result_json &&
         (marking ? (
           <div className="grid items-start gap-4 lg:grid-cols-2">
@@ -373,15 +440,59 @@ function Review({ id, marking, onClose }: { id: number; marking: boolean; onClos
 }
 
 function SheetView({ id, mime }: { id: number; mime: string | null }) {
-  const source = `/api/analyses/${id}/sheet/`
-  if (!mime)
-    return <p className="text-sm text-muted-foreground">The scanned sheet is no longer stored.</p>
   return (
     <div className="lg:sticky lg:top-0">
-      {mime === 'application/pdf' ? (
-        <iframe title="Scanned answer sheet" src={source} className="h-[75svh] w-full rounded-xl border" />
-      ) : (
-        <img alt="Scanned answer sheet" src={source} className="w-full rounded-xl border" />
+      <FileView id={id} kind="answer_sheet" mime={mime} />
+    </div>
+  )
+}
+
+const FILE_LABEL = { question_paper: 'Question paper', answer_sheet: 'Answer sheet' }
+
+function FileView({ id, kind, mime }: { id: number; kind: keyof typeof FILE_LABEL; mime: string | null }) {
+  const source = `/api/analyses/${id}/sheet/?kind=${kind}`
+  const label = FILE_LABEL[kind]
+  if (!mime) return <p className="text-sm text-muted-foreground">{label}: the file is no longer stored.</p>
+  return mime === 'application/pdf' ? (
+    <iframe title={label} src={source} className="h-[75svh] w-full rounded-xl border" />
+  ) : (
+    <img alt={label} src={source} className="w-full rounded-xl border" />
+  )
+}
+
+/** What the teacher sent, and the text that was read from it. */
+function Uploaded({ analysis, withSheet }: { analysis: AnalysisReview; withSheet: boolean }) {
+  return (
+    <div className="grid gap-2">
+      <h3 className="font-medium">What you uploaded</h3>
+      {analysis.uploads.map((upload) => (
+        <details key={upload.kind} className="rounded-xl border p-3">
+          <summary className="cursor-pointer">
+            {FILE_LABEL[upload.kind]} <span className="text-muted-foreground">· {upload.name}</span>
+          </summary>
+          <div className="mt-3 grid gap-3">
+            {(withSheet || upload.kind === 'question_paper') && (
+              <FileView id={analysis.id} kind={upload.kind} mime={upload.mime} />
+            )}
+            <div className="grid gap-1">
+              <span className="text-sm font-medium">
+                {upload.reviewed ? 'Text you checked before sending' : 'Text read from it (OCR)'}
+              </span>
+              <p className="max-h-80 overflow-y-auto rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
+                {upload.text || 'No text is stored for this file.'}
+              </p>
+            </div>
+          </div>
+        </details>
+      ))}
+      {(analysis.syllabus || analysis.instructions) && (
+        <details className="rounded-xl border p-3">
+          <summary className="cursor-pointer">Your syllabus and checking instructions</summary>
+          <div className="mt-3 grid gap-2 text-sm whitespace-pre-wrap">
+            {analysis.syllabus && <p>{analysis.syllabus}</p>}
+            {analysis.instructions && <p>{analysis.instructions}</p>}
+          </div>
+        </details>
       )}
     </div>
   )

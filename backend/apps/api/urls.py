@@ -142,6 +142,7 @@ urlpatterns = [
     path("me/feedback/", analysis_views.MyFeedbackListView.as_view(), name="my-feedback"),
     path("me/feedback/<int:pk>/", analysis_views.MyFeedbackDetailView.as_view(), name="my-feedback-detail"),
     path("papers/<int:pk>/analysis-batches/", analysis_views.PaperBatchView.as_view(), name="analysis-batches"),
+    path("papers/<int:pk>/extract-text/", analysis_views.ExtractTextView.as_view(), name="extract-text"),
     path("papers/<int:pk>/analysis-summary/", analysis_views.PaperSummaryView.as_view(), name="analysis-summary"),
     path("analysis-batches/<int:pk>/", analysis_views.BatchDetailView.as_view(), name="analysis-batch"),
     path("analysis-batches/<int:pk>/release/", analysis_views.BatchReleaseView.as_view(), name="batch-release"),

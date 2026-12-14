@@ -30,7 +30,7 @@ from apps.exams.models import Exam, MarkEntry
 from apps.exams.services import marks as marks_service
 from apps.exams.services.marks import eligible_enrolments
 
-from . import files, pipeline, release, runner
+from . import files, ocr, pipeline, release, runner
 from .llm import provider as providers
 from .models import AnalysisBatch, StudentWeakness, StudyAnalysis, StudyUpload
 from .serializers import StepSerializer, WeaknessSerializer
@@ -163,6 +163,47 @@ def _is_marking(analysis):
     return analysis.batch is not None and analysis.batch.kind == AnalysisBatch.Kind.MARKING
 
 
+def _given_text(value):
+    text = str(value).replace("\r\n", "\n").strip()
+    if len(text) > pipeline.MAX_TEXT:
+        raise ValidationError({"detail": f"Keep each text under {pipeline.MAX_TEXT} characters."})
+    return {"extracted_text": text, "text_reviewed": True} if text else {}
+
+
+class ExtractTextView(APIView):
+    """Reads the text of files before they are sent to be checked. Stores nothing."""
+
+    permission_classes = [IsTeacher]
+    parser_classes = [MultiPartParser]
+    throttle_scope = "uploads"
+
+    def post(self, request, pk):
+        paper = _paper(request, pk)
+        config = load_settings(school_of(request))
+        chosen = request.FILES.getlist("files")
+        if not chosen:
+            raise ValidationError({"detail": "Attach at least one file."})
+        if len(chosen) > len(eligible_enrolments(paper)) + 1:
+            raise ValidationError({"detail": "That is more files than this section has students."})
+
+        results = []
+        for upload in chosen:
+            name = Path(upload.name).name
+            try:
+                item = files.inspect(upload, "answer_sheets", config["analysis.max_file_mb"])
+                if item.pages > config["analysis.max_pages"]:
+                    raise files.UploadRejected(
+                        "answer_sheets", f"{name}: more than {config['analysis.max_pages']} pages."
+                    )
+                _, text = pipeline.read_file(item.data, item.mime, config["ai.ocr"])
+            except files.UploadRejected as exc:
+                raise ValidationError({"detail": str(exc)}) from None
+            except ocr.OCRError as exc:
+                raise Unavailable(str(exc)) from None
+            results.append({"name": name, "text": text})
+        return Response({"results": results})
+
+
 class PaperBatchView(APIView):
     permission_classes = [IsTeacher]
     parser_classes = [MultiPartParser]
@@ -213,13 +254,18 @@ class PaperBatchView(APIView):
         brief = _brief(request) if kind == AnalysisBatch.Kind.MARKING else {}
         roster = {e.roll_number: e.student for e in eligible_enrolments(paper)}
         rolls = _sheet_rolls(request, sheets)
+        texts = request.data.getlist("sheet_texts")
+        if texts and len(texts) != len(sheets):
+            raise ValidationError({"sheet_texts": ["Give one text for every answer sheet."]})
+        paper_text = _given_text(request.data.get("question_text", ""))
+        sheet_texts = [_given_text(text) for text in texts] or [{}] * len(sheets)
         errors, checked, seen = [], [], set()
         max_mb = config["analysis.max_file_mb"]
         try:
             paper_file = files.inspect(question[0], "question_paper", max_mb)
         except files.UploadRejected as exc:
             raise ValidationError({exc.field: [str(exc)]}) from None
-        for row, (sheet, roll) in enumerate(zip(sheets, rolls), start=1):
+        for row, (sheet, roll, given) in enumerate(zip(sheets, rolls, sheet_texts), start=1):
             name = Path(sheet.name).name
             problem = None
             if roll not in roster:
@@ -236,7 +282,7 @@ class PaperBatchView(APIView):
                     if paper_file.pages + item.pages > config["analysis.max_pages"]:
                         problem = f"{name}: more than {config['analysis.max_pages']} pages with the question paper."
                     else:
-                        checked.append((roster[roll], item))
+                        checked.append((roster[roll], item, given))
             if problem:
                 errors.append({"row": row, "column": name, "message": problem})
         if errors:
@@ -257,10 +303,10 @@ class PaperBatchView(APIView):
             StudyUpload.objects.create(
                 school=school, batch=batch, kind=StudyUpload.Kind.QUESTION_PAPER,
                 stored_path=files.store(f"batch-{batch.pk}", paper_file), original_name=paper_file.name,
-                mime=paper_file.mime, size_bytes=len(paper_file.data), pages=paper_file.pages,
+                mime=paper_file.mime, size_bytes=len(paper_file.data), pages=paper_file.pages, **paper_text,
             )
             queued = []
-            for student, item in checked:
+            for student, item, given in checked:
                 analysis = StudyAnalysis.objects.create(
                     school=school, student=student, subject=paper.subject, paper=paper, batch=batch,
                     created_by_teacher=request.teacher, provider=config["ai.provider"],
@@ -269,7 +315,7 @@ class PaperBatchView(APIView):
                 StudyUpload.objects.create(
                     school=school, analysis=analysis, kind=StudyUpload.Kind.ANSWER_SHEET,
                     stored_path=files.store(analysis.pk, item), original_name=item.name,
-                    mime=item.mime, size_bytes=len(item.data), pages=item.pages,
+                    mime=item.mime, size_bytes=len(item.data), pages=item.pages, **given,
                 )
                 pipeline.audit(analysis, Status.QUEUED, request.user)
                 queued.append(analysis.pk)
@@ -316,8 +362,14 @@ class BatchReleaseView(APIView):
         return Response({"released": count})
 
 
-def _sheet(analysis):
-    return analysis.uploads.filter(kind=StudyUpload.Kind.ANSWER_SHEET).exclude(stored_path="").first()
+def _uploads(analysis):
+    """The question paper the batch shared, then this student's sheet."""
+    shared = list(analysis.batch.uploads.all()) if analysis.batch_id else []
+    return [*shared, *analysis.uploads.order_by("sequence")]
+
+
+def _file(analysis, kind):
+    return next((u for u in _uploads(analysis) if u.kind == kind and u.stored_path), None)
 
 
 def _current_mark(analysis):
@@ -330,7 +382,7 @@ def _current_mark(analysis):
 
 
 def _review_payload(analysis):
-    sheet = _sheet(analysis)
+    sheet = _file(analysis, StudyUpload.Kind.ANSWER_SHEET)
     return {
         **_item(analysis, _roll_numbers(analysis.paper)),
         "batch_id": analysis.batch_id,
@@ -343,6 +395,18 @@ def _review_payload(analysis):
         "exam_max": str(analysis.paper.component.max_marks),
         "current_mark": _current_mark(analysis),
         "sheet_mime": sheet.mime if sheet else None,
+        "uploads": [
+            {
+                "kind": u.kind,
+                "name": u.original_name,
+                "mime": u.mime if u.stored_path else None,
+                "text": u.extracted_text,
+                "reviewed": u.text_reviewed,
+            }
+            for u in _uploads(analysis)
+        ],
+        "syllabus": analysis.batch.syllabus if analysis.batch_id else "",
+        "instructions": analysis.batch.instructions if analysis.batch_id else "",
     }
 
 
@@ -385,14 +449,15 @@ class AnalysisReviewView(APIView):
 
 @method_decorator(xframe_options_sameorigin, name="dispatch")
 class AnalysisSheetView(APIView):
-    """The student's scanned sheet, for the teacher checking it."""
+    """What the teacher uploaded: the student's sheet, or ``?kind=question_paper``."""
 
     permission_classes = [IsTeacher]
 
     def get(self, request, pk):
-        sheet = _sheet(_analysis(request, pk))
+        kind = request.query_params.get("kind") or StudyUpload.Kind.ANSWER_SHEET
+        sheet = _file(_analysis(request, pk), kind)
         if sheet is None:
-            return Response({"detail": "The scanned sheet is no longer stored."}, status=404)
+            return Response({"detail": "This file is no longer stored."}, status=404)
         response = HttpResponse(files.read(sheet), content_type=sheet.mime)
         response["Content-Disposition"] = "inline"
         response["Cache-Control"] = "private, no-store"
