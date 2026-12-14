@@ -5,14 +5,12 @@ import { Button } from '@/components/ui/button'
 import { apiFetch } from '@/lib/api'
 import type { Paper } from '@/types/college'
 import { AnalysisTab } from './AnalysisTab'
-import { CopiesTab } from './CopiesTab'
 import { MarksEntryPage } from './MarksEntryPage'
 
 const TABS = [
   { key: 'marks', label: 'Marks' },
   { key: 'checking', label: 'Copy checking' },
   { key: 'analysis', label: 'AI analysis' },
-  { key: 'copies', label: 'Scanned copies' },
 ] as const
 
 export function PaperPage() {
@@ -47,7 +45,6 @@ export function PaperPage() {
         <AnalysisTab key={`checking-${paperId}`} paperId={Number(paperId)} kind="marking" />
       )}
       {tab === 'analysis' && <AnalysisTab key={`analysis-${paperId}`} paperId={Number(paperId)} />}
-      {tab === 'copies' && <CopiesTab key={paperId} paperId={Number(paperId)} />}
     </div>
   )
 }
