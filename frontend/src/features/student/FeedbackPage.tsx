@@ -41,11 +41,8 @@ export function FeedbackPage() {
         </Card>
       )}
       {(list.data?.results.length ?? 0) > 0 && (
-        <div className="grid gap-4 lg:grid-cols-3">
-          <div className="grid content-start gap-4 lg:col-span-2">
-            {selected && <Detail id={selected} />}
-          </div>
-          <div className="grid content-start gap-4">
+        <div className="grid gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <Card>
               <CardHeader>
                 <CardTitle>All feedback</CardTitle>
@@ -95,6 +92,7 @@ export function FeedbackPage() {
               </CardContent>
             </Card>
           </div>
+          {selected && <Detail id={selected} />}
         </div>
       )}
       <StudyAssistant />

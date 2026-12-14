@@ -30,7 +30,7 @@ The student Feedback page has a chat assistant. It sends the configured provider
 
 | Role | Signs in to |
 |---|---|
-| Teacher | My papers, marks entry, AI analysis, scanned copies, queries and results for the sections they teach |
+| Teacher | My subjects, marks entry, AI analysis, scanned copies, queries and results for the sections they teach |
 | Exam-cell teacher | All queries, answer sheet approvals and student photos (set `is_exam_cell` in `/admin/`) |
 | Student | Own results, fees, queries, feedback, profile and marksheet. Students cannot change their password |
 | Principal | Everything in the office screens, including publishing |
@@ -130,6 +130,8 @@ It is off until configured.
 1. Set `ai.provider` to `ollama`, `openai_compatible` or `gemini`, and `ai.model` to a model that reads images.
 2. Set `AI_BASE_URL` and, if the service needs it, `AI_API_KEY` in `backend/.env`.
 3. For anything other than Ollama on the same machine, set `ai.allow_external` to true. **Students' uploaded documents are then sent to that service.**
+
+**OCR (for models that read only text).** Install [Tesseract](https://github.com/UB-Mannheim/tesseract/wiki) on the server and turn on the college setting `ai.ocr`. Pages are then read on the server and the model is sent the text, not the images. Tesseract reads printed pages well and handwriting poorly. Set `TESSERACT_CMD` if the program is not on the PATH.
 
 Teachers upload the files; students cannot. Uploads are stored outside the public media folder and deleted after the run unless `analysis.keep_files` or `copy_view.enabled` is on. Names, roll numbers and departments are not put in prompts, though anything written on the pages themselves is sent with them. Sample files are in `backend/fixtures/analysis_samples/`.
 

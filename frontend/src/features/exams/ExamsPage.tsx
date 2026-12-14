@@ -91,10 +91,7 @@ export function ExamsPage() {
               {exams.data && rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
-                    No papers match these filters.{' '}
-                    <Link to="/setup" className="font-medium text-foreground underline">
-                      Create the exam papers
-                    </Link>
+                    No papers match these filters.
                   </TableCell>
                 </TableRow>
               )}

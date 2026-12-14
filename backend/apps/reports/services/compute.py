@@ -82,11 +82,12 @@ def _grading(school, scheme, config):
 
 
 @transaction.atomic
-def compute_results(term_id, department_id=None, user=None, student_id=None):
+def compute_results(term_id, department_id=None, user=None, student_id=None, semester=None, section_id=None):
     """(Re)computes every result of the term and returns how many were written.
 
     With ``department_id`` only that department's rows are written; college-wide
     figures still use every student. ``student_id`` narrows it to one student.
+    ``semester`` and ``section_id`` narrow the rows written to those sections.
     Publication status is preserved, as is feedback a teacher has edited.
     """
     term = Term.objects.select_related("school", "exam_scheme__grade_scale").get(pk=term_id)
@@ -94,7 +95,10 @@ def compute_results(term_id, department_id=None, user=None, student_id=None):
     config = load_settings(school)
     grade_for, _, rules = _grading(school, scheme, config)
 
-    enrolments = {e.id: e for e in scheme_enrolments(school, term).select_related("student")}
+    enrolments = {
+        e.id: e
+        for e in scheme_enrolments(school, term).select_related("student", "section__class_level")
+    }
     exams = list(
         Exam.objects.filter(
             school=school, component__term=term, component__counts_toward_total=True
@@ -144,6 +148,10 @@ def compute_results(term_id, department_id=None, user=None, student_id=None):
     def wanted(enrolment_id):
         student = enrolments[enrolment_id].student
         if student_id is not None and student.pk != int(student_id):
+            return False
+        if semester is not None and enrolments[enrolment_id].section.class_level.number != semester:
+            return False
+        if section_id is not None and enrolments[enrolment_id].section_id != section_id:
             return False
         return department_id is None or student.department_id == int(department_id)
 

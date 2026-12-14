@@ -204,3 +204,34 @@ class Discrepancy(TenantModel):
     @property
     def blocks_publication(self):
         return self.is_open and self.severity == Severity.BLOCKER
+
+
+class FixRequest(TenantModel):
+    """The principal asking a teacher to fix their blockers in a term.
+
+    One row per teacher and term; asking again reopens it. ``responded_at`` and
+    ``principal_seen_at`` carry the answer back to the principal.
+    """
+
+    term = models.ForeignKey("academics.Term", on_delete=models.CASCADE, related_name="fix_requests")
+    teacher = models.ForeignKey(
+        "accounts.User", on_delete=models.CASCADE, related_name="fix_requests"
+    )
+    sent_by = models.ForeignKey(
+        "accounts.User", on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    sent_at = models.DateTimeField()
+    note = models.CharField(max_length=300, blank=True)
+    asked = models.PositiveIntegerField(help_text="Open blockers when it was sent.")
+    remaining = models.PositiveIntegerField(help_text="Open blockers at the last answer.")
+    responded_at = models.DateTimeField(null=True, blank=True)
+    principal_seen_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ["-sent_at"]
+        constraints = [
+            models.UniqueConstraint(fields=["school", "term", "teacher"], name="one_fix_request_per_teacher_term")
+        ]
+
+    def __str__(self):
+        return f"{self.teacher} - {self.term}: {self.remaining}/{self.asked}"

@@ -207,25 +207,32 @@ def compute_results(school, term, section=None):
     return len(term_results)
 
 
-def publish_results(school, term, user):
+def publish_results(school, term, user, semester=None, section=None):
     """Re-checks the marks, then publishes the term's drafts if nothing blocks.
 
     The check is its own transaction, so what it finds stays recorded even when
     publishing is then refused.
     """
     run_validation(school, term, user)
-    return _publish(school, term, user)
+    return _publish(school, term, user, semester, section)
 
 
 @transaction.atomic
-def _publish(school, term, user):
-    blockers = open_blocker_count(school, term)
+def _publish(school, term, user, semester, section):
+    blockers = open_blocker_count(school, term, semester, section)
     if blockers:
         raise PublishBlocked(
             f"{blockers} blocking discrepancies are still open. Resolve them and re-run "
             f"validation before publishing."
         )
     drafts = TermResult.objects.filter(school=school, term=term, status=TermResult.Status.DRAFT)
+    exams = Exam.objects.filter(school=school, component__term=term)
+    if semester:
+        drafts = drafts.filter(enrolment__section__class_level__number=semester)
+        exams = exams.filter(section__class_level__number=semester)
+    if section:
+        drafts = drafts.filter(enrolment__section=section)
+        exams = exams.filter(section=section)
     incomplete = drafts.filter(outcome=TermResult.Outcome.INCOMPLETE).count()
     if incomplete:
         raise PublishBlocked(
@@ -238,13 +245,13 @@ def _publish(school, term, user):
     if not count:
         raise PublishBlocked("There are no draft results to publish. Compute results first.")
 
-    # Freeze the term's marks so a published report card can never drift.
-    Exam.objects.filter(school=school, component__term=term).update(status=Exam.Status.PUBLISHED)
+    # Freeze the published marks so a report card can never drift.
+    exams.update(status=Exam.Status.PUBLISHED)
     AuditLog.objects.create(
         school=school,
         actor=user,
         action=AuditLog.Action.RESULT_PUBLISHED,
-        summary=f"Published {count} results for {term}",
+        summary=f"Published {count} results for {term}" + (f", {section}" if section else f", semester {semester}" if semester else ""),
         target_model="academics.Term",
         target_id=str(term.pk),
         after={"published": count},
@@ -279,6 +286,25 @@ def promotion_for(school, class_number, failed_subjects, incomplete):
     return Promotion.DETAINED, f"Failed {failed} subjects: {names}."
 
 
+def _refresh_term(school, term):
+    """Recomputes a term's draft results with whichever model the college uses."""
+    # Imported here: compute builds on this module.
+    from . import compute
+
+    if not compute.is_college_term(school):
+        compute_results(school, term)
+        return
+    # The college computation rewrites whatever it is given, so sections whose
+    # results students have already received are left alone.
+    published = set(
+        TermResult.objects.filter(
+            school=school, term=term, status=TermResult.Status.PUBLISHED
+        ).values_list("enrolment__section_id", flat=True)
+    )
+    for section_id in {e.section_id for e in scheme_enrolments(school, term)} - published:
+        compute.compute_results(term.pk, section_id=section_id)
+
+
 @transaction.atomic
 def compute_annual_results(school, scheme):
     """Combines every term of the scheme into draft annual results.
@@ -290,7 +316,7 @@ def compute_annual_results(school, scheme):
     if not terms:
         raise PublishBlocked("This exam scheme has no terms.")
     for term in terms:
-        compute_results(school, term)
+        _refresh_term(school, term)
 
     total_weight = sum((t.weight_percent for t in terms), Decimal("0"))
     enrolments = list(scheme_enrolments(school, terms[0]))

@@ -7,7 +7,8 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.academics.api import resolve_term
+from apps.academics.api import resolve_department, resolve_semester, resolve_term
+from apps.academics.teaching import branch_section_ids
 from apps.academics.models import TeacherAssignment
 from apps.accounts.constants import Role
 from apps.api.permissions import IsSchoolStaff
@@ -256,6 +257,13 @@ class ExamPendingTeachersView(APIView):
                 "subject", "component", "section__class_level"
             )
         )
+        semester = resolve_semester(request)
+        if semester is not None:
+            exams = [e for e in exams if e.section.class_level.number == semester]
+        department = resolve_department(request)
+        if department is not None:
+            sections = set(branch_section_ids(school, department))
+            exams = [e for e in exams if e.section_id in sections]
         counts = exam_counts([e.id for e in exams])
         teachers = {
             (a.section_id, a.subject_id): a.teacher

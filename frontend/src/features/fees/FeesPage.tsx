@@ -1,6 +1,6 @@
 import { type ReactNode, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Calculator, Mail, ShieldCheck, Upload, Wallet } from 'lucide-react'
+import { Calculator, ShieldCheck, Upload, Wallet } from 'lucide-react'
 
 import {
   ErrorAlert,
@@ -21,21 +21,23 @@ import { apiFetch } from '@/lib/api'
 import { formatRupees } from '@/lib/format'
 import type { FeeRow, FeeStatus, UploadResponse } from '@/types/api'
 import { UploadBox } from '@/components/UploadBox'
-import { PaymentFeed } from './PaymentFeed'
 
 export function FeesPage() {
   const user = useCurrentUser()
   const { termId, term } = useTerm()
   const queryClient = useQueryClient()
   const sections = useSections()
-  const [section, setSection] = useState('')
-  const [decision, setDecision] = useState('')
+  const [semester, setSemester] = useState('')
+  const [branch, setBranch] = useState('')
+  const [payment, setPayment] = useState('')
+  const semesters = [...new Set((sections.data?.results ?? []).map((s) => s.class_number))].sort((a, b) => a - b)
+  const branches = [...new Set((sections.data?.results ?? []).map((s) => s.name))].sort()
   const [notice, setNotice] = useState<string | null>(null)
 
   const fees = useQuery({
-    queryKey: ['fees', termId, section, decision],
+    queryKey: ['fees', termId, semester, branch, payment],
     queryFn: ({ signal }) =>
-      apiFetch<FeeStatus>('/fees/', { signal, query: { term: termId, section, decision } }),
+      apiFetch<FeeStatus>('/fees/', { signal, query: { term: termId, semester, branch, payment } }),
   })
 
   const refresh = () => {
@@ -51,18 +53,6 @@ export function FeesPage() {
       refresh()
     },
   })
-  const remind = useMutation({
-    mutationFn: () =>
-      apiFetch<{ sent: number; skipped_no_email: number }>('/fees/reminders/', {
-        method: 'POST',
-        body: { term: termId },
-      }),
-    onSuccess: (r) =>
-      setNotice(
-        `Reminder emails sent to ${r.sent} guardians. ${r.skipped_no_email} have no email on record.`,
-      ),
-  })
-
   const counts = fees.data?.counts
   const canOverride = user.role === 'principal'
 
@@ -73,9 +63,6 @@ export function FeesPage() {
         description={`Who may sit ${term.name} exams. Depending on the college's fee rule, students with dues are blocked from the exam or have their grade card withheld.`}
         actions={
           <>
-            <Button variant="outline" onClick={() => remind.mutate()} disabled={remind.isPending}>
-              <Mail aria-hidden /> Send reminders
-            </Button>
             <Button onClick={() => compute.mutate()} disabled={compute.isPending}>
               <Calculator aria-hidden /> Compute eligibility
             </Button>
@@ -83,9 +70,7 @@ export function FeesPage() {
         }
       />
       {notice && <SuccessAlert>{notice}</SuccessAlert>}
-      <ErrorAlert error={compute.error ?? remind.error} />
-
-      <PaymentFeed limit={6} />
+      <ErrorAlert error={compute.error} />
 
       {fees.data && (
         <div className="grid grid-cols-2 gap-3 md:grid-cols-5">
@@ -100,24 +85,33 @@ export function FeesPage() {
       <Card className="py-4">
         <CardContent className="flex flex-wrap items-end gap-3">
           <label className="grid gap-1 text-sm">
-            Section
-            <Select value={section} onChange={(e) => setSection(e.target.value)}>
-              <option value="">All sections</option>
-              {sections.data?.results.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.class_name} - {s.name}
+            {user.term_label}
+            <Select value={semester} onChange={(e) => setSemester(e.target.value)}>
+              <option value="">All {user.term_label.toLowerCase()}s</option>
+              {semesters.map((n) => (
+                <option key={n} value={n}>
+                  {user.term_label} {n}
                 </option>
               ))}
             </Select>
           </label>
           <label className="grid gap-1 text-sm">
-            Eligibility
-            <Select value={decision} onChange={(e) => setDecision(e.target.value)}>
-              <option value="">Everyone</option>
-              <option value="blocked">Blocked</option>
-              <option value="result_withheld">Grade card withheld</option>
-              <option value="overridden">Overridden</option>
-              <option value="eligible">Eligible</option>
+            Branch
+            <Select value={branch} onChange={(e) => setBranch(e.target.value)}>
+              <option value="">All branches</option>
+              {branches.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="grid gap-1 text-sm">
+            Fee status
+            <Select value={payment} onChange={(e) => setPayment(e.target.value)}>
+              <option value="">All</option>
+              <option value="pending">Fees pending</option>
+              <option value="paid">Fees fully paid</option>
             </Select>
           </label>
           <div className="ml-auto w-full md:w-96">

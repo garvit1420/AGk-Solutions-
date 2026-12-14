@@ -10,6 +10,7 @@ export interface Paper {
   section: string
   max_marks: string
   exam_date: string | null
+  ai_analysis: boolean
   locked: boolean
   students?: number
   marked?: number
@@ -134,6 +135,9 @@ export interface AnalysisResult {
     issue: string
     fix: string
   }[]
+  // Missing from analyses made before this was asked for.
+  went_well?: { topic: string; detail: string }[]
+  gaps?: { topic: string; missing: string }[]
   topics: { name: string; strength: 'strong' | 'ok' | 'weak'; evidence: string[] }[]
   improvement_areas: {
     topic: string

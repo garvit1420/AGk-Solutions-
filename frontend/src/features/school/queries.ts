@@ -1,3 +1,4 @@
+import { useTerm } from '@/features/term/termContext'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 
 import { apiFetch } from '@/lib/api'
@@ -10,11 +11,13 @@ export function useClassLevels() {
   })
 }
 
+/** The sections that sit exams in the term chosen at the top of the screen. */
 export function useSections() {
+  const { termId } = useTerm()
   return useQuery({
-    queryKey: ['sections'],
+    queryKey: ['sections', termId],
     queryFn: ({ signal }) =>
-      apiFetch<Paginated<Section>>('/sections/', { signal, query: { page_size: 200 } }),
+      apiFetch<Paginated<Section>>('/sections/', { signal, query: { page_size: 200, term: termId } }),
   })
 }
 
@@ -23,6 +26,9 @@ interface StudentFilters {
   page: number
   /** One class's section id; empty means every class the user may see. */
   section: string
+  /** A semester number and a branch (section name); empty means all of them. */
+  semester?: string
+  branch?: string
   enabled?: boolean
 }
 
@@ -33,12 +39,12 @@ export function useStudentClasses() {
   })
 }
 
-export function useStudents({ search, page, section, enabled = true }: StudentFilters) {
+export function useStudents({ search, page, section, semester = '', branch = '', enabled = true }: StudentFilters) {
   return useQuery({
-    queryKey: ['students', { search, page, section }],
+    queryKey: ['students', { search, page, section, semester, branch }],
     enabled,
     queryFn: ({ signal }) =>
-      apiFetch<Paginated<Student>>('/students/', { signal, query: { search, page, section } }),
+      apiFetch<Paginated<Student>>('/students/', { signal, query: { search, page, section, semester, branch } }),
     // Keeps the current page on screen while the next one loads, so the table
     // does not flash empty on every keystroke or page change.
     placeholderData: keepPreviousData,

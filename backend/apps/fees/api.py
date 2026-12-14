@@ -34,6 +34,13 @@ class FeeStatusView(APIView):
         section = request.query_params.get("section")
         if section:
             enrolments = enrolments.filter(section_id=section)
+        # One semester, one branch (the section's name), or both.
+        semester = request.query_params.get("semester", "")
+        if semester.isdigit():
+            enrolments = enrolments.filter(section__class_level__number=int(semester))
+        branch = request.query_params.get("branch")
+        if branch:
+            enrolments = enrolments.filter(section__name=branch)
         enrolments = list(enrolments)
         ids = [e.id for e in enrolments]
 
@@ -57,6 +64,7 @@ class FeeStatusView(APIView):
         }
 
         status_filter = request.query_params.get("decision")
+        payment = request.query_params.get("payment")
         rows = []
         totals = {"due": Decimal("0"), "paid": Decimal("0"), "students_with_dues": 0}
         counts = {"eligible": 0, "blocked": 0, "result_withheld": 0, "overridden": 0, "not_computed": 0}
@@ -75,6 +83,12 @@ class FeeStatusView(APIView):
             totals["due"] += total_due
             totals["paid"] += min(total_paid, total_due)
             totals["students_with_dues"] += outstanding > 0
+
+            # A student with nothing billed counts as neither.
+            if payment == "pending" and not outstanding:
+                continue
+            if payment == "paid" and (outstanding or not total_due):
+                continue
 
             if status_filter == "overridden":
                 if not (d and d.is_overridden):

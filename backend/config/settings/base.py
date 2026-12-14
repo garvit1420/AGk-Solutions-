@@ -254,6 +254,8 @@ FEATURE_ATTENDANCE = env.bool("FEATURE_ATTENDANCE", default=False)
 
 AI_API_KEY = env("AI_API_KEY", default="")
 AI_BASE_URL = env("AI_BASE_URL", default="")
+# Only needed when Tesseract (setting ai.ocr) is not on the PATH.
+TESSERACT_CMD = env("TESSERACT_CMD", default="")
 # "thread": the upload returns at once and a background worker runs the pipeline.
 # "sync": the pipeline runs inside the request (tests use this).
 ANALYSIS_MODE = env("ANALYSIS_MODE", default="thread")

@@ -269,7 +269,8 @@ type StepState = 'done' | 'active' | 'todo'
 
 function Pipeline({ d }: { d: DashboardData }) {
   const user = useCurrentUser()
-  const feesDone = (d.eligibility?.computed ?? 0) > 0
+  const computed = d.eligibility?.computed ?? 0
+  const feesDone = computed > 0 && computed >= d.students
   const uploadDone = d.exams.total > 0 && d.exams.uploaded === d.exams.total
   const checkDone = Boolean(d.validation.last_run) && d.validation.open_blockers === 0
   const published = d.results.published > 0
@@ -277,7 +278,12 @@ function Pipeline({ d }: { d: DashboardData }) {
   const allSteps: { label: string; detail: string; to: string; icon: LucideIcon; done: boolean }[] = [
     {
       label: 'Fees & eligibility',
-      detail: feesDone && d.eligibility ? `${d.eligibility.blocked} blocked · ${d.eligibility.overridden} overridden` : 'Not computed',
+      detail:
+        feesDone && d.eligibility
+          ? `${d.eligibility.blocked} blocked · ${d.eligibility.overridden} overridden`
+          : computed
+            ? `Computed for ${computed} of ${d.students} students`
+            : 'Not computed',
       to: '/fees',
       icon: IndianRupee,
       done: feesDone,
@@ -303,7 +309,9 @@ function Pipeline({ d }: { d: DashboardData }) {
       detail: published
         ? `${d.results.published} published`
         : d.results.draft
-          ? `${d.results.draft} drafts ready`
+          ? d.results.incomplete
+            ? `${d.results.incomplete} of ${d.results.draft} drafts incomplete`
+            : `${d.results.draft} drafts ready`
           : 'Not computed',
       to: '/results',
       icon: Award,

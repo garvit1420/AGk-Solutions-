@@ -12,6 +12,7 @@ from collections import defaultdict
 from decimal import Decimal
 
 from django.db import transaction
+from django.db.models import Q
 from django.db.models import Sum
 from django.utils import timezone
 
@@ -309,10 +310,16 @@ def run_validation(school, term, user=None):
     return run
 
 
-def open_blocker_count(school, term):
-    return Discrepancy.objects.filter(
+def open_blocker_count(school, term, semester=None, section=None):
+    blockers = Discrepancy.objects.filter(
         school=school,
         term=term,
         status=Discrepancy.Status.OPEN,
         severity=Severity.BLOCKER,
-    ).count()
+    )
+    if semester:
+        # A finding tied to no section concerns every semester.
+        blockers = blockers.filter(Q(section__isnull=True) | Q(section__class_level__number=semester))
+    if section:
+        blockers = blockers.filter(Q(section__isnull=True) | Q(section=section))
+    return blockers.count()

@@ -135,6 +135,17 @@ class LoginView(APIView):
         lockout.clear(username)
         # Django cycles the session key here, which prevents session fixation.
         login(request, user)
+        if user.school_id:
+            AuditLog.objects.create(
+                school=user.school,
+                actor=user,
+                action=AuditLog.Action.LOGGED_IN,
+                summary=f"{user.username} logged in",
+                target_model="accounts.User",
+                target_id=str(user.pk),
+                ip_address=_client_ip(request),
+                user_agent=request.META.get("HTTP_USER_AGENT", "")[:300],
+            )
 
         return Response({"authenticated": True, "user": _serialise_user(user, user.school)})
 

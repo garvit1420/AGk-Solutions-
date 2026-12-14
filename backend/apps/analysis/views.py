@@ -142,6 +142,10 @@ class PaperBatchView(APIView):
 
     def post(self, request, pk):
         paper = _paper(request, pk)
+        if paper.component.part != "internal":
+            raise ValidationError(
+                {"detail": "AI analysis is for midterm papers, so students can still improve."}
+            )
         school = school_of(request)
         config = load_settings(school)
         reason = providers.unavailable_reason(config)

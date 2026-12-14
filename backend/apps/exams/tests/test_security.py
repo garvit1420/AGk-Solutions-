@@ -28,6 +28,10 @@ class ScopeTests(TestCase):
             for url in (f"/api/exams/{self.ds_mid.pk}/sheet/", f"/api/exams/{self.ds_mid.pk}/template/"):
                 self.assertEqual(client.get(url).status_code, 403, (user.username, url))
 
+    def test_principal_dashboard_loads(self):
+        response = self.client_for(self.principal).get("/api/dashboard/", {"term": self.term.pk})
+        self.assertEqual(response.status_code, 200)
+
     def test_only_the_principal_can_close_a_finding(self):
         run = ValidationRun.objects.create(school=self.school, academic_year=self.year, term=self.term)
         finding = Discrepancy.objects.create(

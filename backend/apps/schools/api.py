@@ -56,6 +56,11 @@ class SectionViewSet(ConfigurableResourceViewSet):
         class_level = self.request.query_params.get("class_level")
         if class_level:
             queryset = queryset.filter(class_level_id=class_level)
+        term = self.request.query_params.get("term", "")
+        if term.isdigit():
+            # Only the sections that sit exams in the term being looked at.
+            sitting = Section.objects.filter(exams__component__term_id=term).values("pk")
+            queryset = queryset.filter(pk__in=sitting)
         return queryset
 
 
@@ -94,6 +99,8 @@ class StudentViewSet(ConfigurableResourceViewSet):
                 {
                     "id": s.pk,
                     "label": str(s),
+                    "semester": s.class_level.number,
+                    "branch": s.name,
                     "students": s.student_total,
                     "mine": s.class_teacher_id == request.user.pk,
                 }
@@ -116,6 +123,19 @@ class StudentViewSet(ConfigurableResourceViewSet):
         section = self.request.query_params.get("section", "")
         if section.isdigit():
             queryset = queryset.filter(section=int(section)).order_by("roll_number", "first_name")
+
+        # One semester, one branch (the section's name), or both.
+        semester = self.request.query_params.get("semester", "")
+        branch = self.request.query_params.get("branch", "")
+        if (semester.isdigit() or branch) and not section.isdigit():
+            sections = Section.objects.filter(school=school_of(self.request))
+            if semester.isdigit():
+                sections = sections.filter(class_level__number=int(semester))
+            if branch:
+                sections = sections.filter(name=branch)
+            queryset = queryset.filter(section__in=sections.values("pk")).order_by(
+                "section", "roll_number", "first_name"
+            )
 
         # The ORM binds the term as a parameter, so it can never become SQL.
         term = self.request.query_params.get("search", "").strip()

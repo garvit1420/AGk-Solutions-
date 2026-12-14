@@ -107,7 +107,7 @@ export interface DashboardData {
     open_info: number
     closed: number
   }
-  results: { draft: number; published: number; withheld: number }
+  results: { draft: number; published: number; withheld: number; incomplete: number }
   charts: {
     grades: { grade: string; count: number }[]
     class_averages: { class_number: number; average: string }[]
@@ -228,7 +228,34 @@ export interface ValidationRunInfo {
   info_count: number
 }
 
+export interface FixRequest {
+  id: number
+  term_id: number
+  term: string
+  teacher_id: number
+  teacher: string
+  note: string
+  sent_at: string
+  asked: number
+  remaining: number
+  fixed: number
+  responded_at: string | null
+  unseen: boolean
+}
+
+export interface TeacherBlockerRow {
+  teacher_id: number | null
+  teacher: string
+  open: number
+  request: FixRequest | null
+}
+
+export interface MyFixRequest extends FixRequest {
+  items: { id: number; rule_code: string; message: string; exam_id: number | null; can_remove: boolean }[]
+}
+
 export interface ValidationSummary {
+  branches: { id: number; code: string; name: string; section_ids: number[] }[]
   term: number
   last_run: ValidationRunInfo | null
   open: { blocker: number; warning: number; info: number }
@@ -576,6 +603,8 @@ export interface TeachingSubject {
   id: number
   name: string
   code: string
+  department_id: number | null
+  teacher_id: number | null
   assignment_id: number | null
   teacher: string | null
   has_marks: boolean
@@ -592,6 +621,7 @@ export interface TeachingSection {
 export interface TeachingOverview {
   academic_year: string
   sections: TeachingSection[]
+  teachers: { id: number; name: string; department_id: number }[]
 }
 
 export interface SetupClass {
@@ -676,6 +706,8 @@ export interface ClassSheet {
 export interface StudentClass {
   id: number
   label: string
+  semester: number
+  branch: string
   students: number
   /** True for the section this user is the class teacher of. */
   mine: boolean

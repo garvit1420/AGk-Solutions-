@@ -6,6 +6,8 @@ import { buttonVariants } from '@/components/ui/button-variants'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { apiFetch } from '@/lib/api'
+import { BulkCopyUpload } from './BulkCopyUpload'
+import { uploadCopy } from './uploadCopy'
 
 interface Copies {
   enabled: boolean
@@ -20,12 +22,7 @@ export function CopiesTab({ paperId }: { paperId: number }) {
     queryFn: ({ signal }) => apiFetch<Copies>(`/papers/${paperId}/scanned-copies/`, { signal }),
   })
   const upload = useMutation({
-    mutationFn: ({ roll, file }: { roll: number; file: File }) => {
-      const body = new FormData()
-      body.set('roll_no', String(roll))
-      body.set('file', file)
-      return apiFetch(`/papers/${paperId}/scanned-copies/`, { method: 'POST', body })
-    },
+    mutationFn: ({ roll, file }: { roll: number; file: File }) => uploadCopy(paperId, String(roll), file),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: key }),
   })
   const data = copies.data
@@ -45,6 +42,7 @@ export function CopiesTab({ paperId }: { paperId: number }) {
           </AlertDescription>
         </Alert>
       )}
+      {data?.enabled && <BulkCopyUpload paperId={paperId} students={data.students} />}
       {data?.enabled && (
         <Table>
           <TableHeader>

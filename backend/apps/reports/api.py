@@ -5,7 +5,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.academics.api import resolve_term
+from apps.academics.api import resolve_semester, resolve_term
 from apps.api.permissions import CanConfigureSchool, CanOverride, IsSchoolStaff
 from apps.core.settings_registry import feature_on, load_settings
 from apps.core.tenancy import school_of
@@ -23,6 +23,8 @@ from .models import AnnualResult, TermResult
 
 def _section_for(request):
     raw = request.query_params.get("section")
+    if not raw and isinstance(request.data, dict):
+        raw = request.data.get("section")
     if not raw:
         return None
     return get_object_or_404(
@@ -37,7 +39,11 @@ class ComputeResultsView(APIView):
         term = resolve_term(request)
         school = school_of(request)
         if compute.is_college_term(school):
-            count = compute.compute_results(term.pk, user=request.user)
+            section = _section_for(request)
+            count = compute.compute_results(
+                term.pk, user=request.user, semester=resolve_semester(request),
+                section_id=section.pk if section else None,
+            )
         else:
             count = services.compute_results(school, term)
         return Response({"computed": count})
@@ -49,7 +55,9 @@ class PublishResultsView(APIView):
     def post(self, request):
         term = resolve_term(request)
         try:
-            count = services.publish_results(school_of(request), term, request.user)
+            count = services.publish_results(
+                school_of(request), term, request.user, resolve_semester(request), _section_for(request)
+            )
         except services.PublishBlocked as exc:
             return Response({"detail": str(exc)}, status=409)
         return Response({"published": count})
@@ -70,13 +78,18 @@ class ResultListView(APIView):
                 "enrolment__roll_number",
             )
         )
+        everyone = TermResult.objects.filter(school=school, term=term)
+        semester = resolve_semester(request)
+        if semester:
+            results = results.filter(enrolment__section__class_level__number=semester)
+            everyone = everyone.filter(enrolment__section__class_level__number=semester)
         section = _section_for(request)
         if section:
             results = results.filter(enrolment__section=section)
+            everyone = everyone.filter(enrolment__section=section)
         attendance_on = feature_on("attendance", school)
         counts = dict(
-            TermResult.objects.filter(school=school, term=term)
-            .values("status")
+            everyone.values("status")
             .annotate(n=Count("id"))
             .values_list("status", "n")
         )
@@ -132,6 +145,11 @@ class ReportCardView(APIView):
     def build(school, result):
         """The term report card as a response. Shared with the parent portal, so a
         parent is shown exactly the sheet the school would print."""
+        if result.outcome == TermResult.Outcome.INCOMPLETE:
+            return Response(
+                {"detail": "There is no grade card until all marks are entered. Add them and compute again."},
+                status=409,
+            )
         enrolment = result.enrolment
         section_results = TermResult.objects.filter(
             school=school, term=result.term, enrolment__section=enrolment.section
@@ -352,12 +370,6 @@ class DashboardView(APIView):
         findings = Discrepancy.objects.filter(school=school, term=term)
         term_results = TermResult.objects.filter(school=school, term=term)
         sections = Section.objects.filter(school=school, class_level__in=term.exam_scheme.class_levels.all())
-        if own is not None:
-            eligibility = eligibility.filter(enrolment__section_id__in=own)
-            exams = exams.filter(section_id__in=own)
-            findings = findings.filter(section_id__in=own)
-            term_results = term_results.filter(enrolment__section_id__in=own)
-            sections = sections.filter(pk__in=own)
         open_findings = findings.filter(status=Discrepancy.Status.OPEN)
         last_run = ValidationRun.objects.filter(school=school, term=term).order_by("-created_at").first()
         results = dict(
@@ -405,24 +417,24 @@ class DashboardView(APIView):
                     "draft": results.get(TermResult.Status.DRAFT, 0),
                     "published": results.get(TermResult.Status.PUBLISHED, 0),
                     "withheld": results.get(TermResult.Status.WITHHELD, 0),
+                    "incomplete": term_results.filter(
+                        status=TermResult.Status.DRAFT, outcome=TermResult.Outcome.INCOMPLETE
+                    ).count(),
                 },
-                "charts": self._charts(school, term, open_findings, own),
+                "charts": self._charts(school, term, open_findings),
         }
         if not config["feature.fees"]:
             payload["fees"] = payload["eligibility"] = None
         return Response(payload)
 
     @staticmethod
-    def _charts(school, term, open_findings, own=None):
+    def _charts(school, term, open_findings):
         """Aggregates for the dashboard charts, from the latest computed results."""
         scheme = term.exam_scheme
         computed = TermResult.objects.filter(school=school, term=term).exclude(
             outcome=TermResult.Outcome.INCOMPLETE
         )
         annual = AnnualResult.objects.filter(school=school, exam_scheme=scheme)
-        if own is not None:
-            computed = computed.filter(enrolment__section_id__in=own)
-            annual = annual.filter(enrolment__section_id__in=own)
         grade_counts = dict(computed.values("grade").annotate(n=Count("id")).values_list("grade", "n"))
         grades = [
             {"grade": band.grade, "count": grade_counts.get(band.grade, 0)}

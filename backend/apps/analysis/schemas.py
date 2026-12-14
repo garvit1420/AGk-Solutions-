@@ -60,12 +60,24 @@ class ImprovementArea(Strict):
     repeated: bool = False
 
 
+class Praise(Strict):
+    topic: str = Field(min_length=1, max_length=120)
+    detail: str = Field(max_length=800)
+
+
+class Gap(Strict):
+    topic: str = Field(min_length=1, max_length=120)
+    missing: str = Field(max_length=800)
+
+
 class AssistantReply(Strict):
     reply: str = Field(min_length=1, max_length=20000)
 
 
 class AggregateOut(Strict):
     summary: str = Field(min_length=1, max_length=2000)
+    went_well: list[Praise] = Field(default_factory=list, max_length=10)
+    gaps: list[Gap] = Field(default_factory=list, max_length=20)
     topics: list[Topic] = Field(max_length=60)
     improvement_areas: list[ImprovementArea] = Field(max_length=30)
     confidence: Literal["low", "medium", "high"]

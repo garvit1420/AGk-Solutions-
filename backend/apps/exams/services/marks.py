@@ -145,7 +145,7 @@ def upsert_marks(teacher, paper, rows, reason=None, *, as_exam_cell=False, corre
         ):
             raise MarksLocked("Results are published, so these marks can no longer be changed.")
 
-    saved, inserted, updated = [], 0, 0
+    saved, inserted, updated, changes = [], 0, 0, []
     for enrolment, mark, value, why in planned:
         action = "unchanged"
         if mark is None:
@@ -155,10 +155,15 @@ def upsert_marks(teacher, paper, rows, reason=None, *, as_exam_cell=False, corre
             )
             action = "created"
             inserted += 1
+            changes.append({"student": enrolment.student.full_name, "old": None, "new": str(value)})
         elif mark.marks_obtained != value:
             MarkRevision.objects.create(
                 school=paper.school, mark=mark, old_marks=mark.marks_obtained,
                 new_marks=value, changed_by=teacher, reason=why,
+            )
+            old = "AB" if mark.is_absent else str(mark.marks_obtained)
+            changes.append(
+                {"student": enrolment.student.full_name, "old": old, "new": str(value), "reason": why}
             )
             mark.marks_obtained = value
             mark.is_absent = False
@@ -182,5 +187,6 @@ def upsert_marks(teacher, paper, rows, reason=None, *, as_exam_cell=False, corre
             summary=f"{inserted} added, {updated} changed: {paper}"[:300],
             target_model="exams.Exam",
             target_id=str(paper.pk),
+            after={"changes": changes},
         )
     return saved

@@ -16,6 +16,7 @@ import { AnalysisResultView } from '@/features/analysis/AnalysisResultView'
 import { ApiError, apiFetch } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import type { AnalysisReview, AnalysisStatus, BatchDetail, BatchRow } from '@/types/college'
+import { rollFromName } from './rollFromName'
 
 interface Setup {
   results: BatchRow[]
@@ -42,11 +43,6 @@ const LABEL: Record<AnalysisStatus, string> = {
 }
 
 /** "07.pdf" is roll number 7; anything else is left for the teacher to fill. */
-const rollFromName = (name: string) => {
-  const stem = name.replace(/\.[^.]+$/, '')
-  return /^\d+$/.test(stem) ? String(Number(stem)) : ''
-}
-
 export function AnalysisTab({ paperId }: { paperId: number }) {
   const setup = useQuery({
     queryKey: ['analysis-batches', paperId],
@@ -273,7 +269,7 @@ function Batch({ id, paperId }: { id: number; paperId: number }) {
                   release.mutate()
               }}
             >
-              Release all {toReview}
+              Release {toReview}
             </Button>
           )}
           {b.status === 'running' && (

@@ -9,8 +9,9 @@ from django.db.models.functions import Rank
 from django.test import SimpleTestCase
 from rest_framework.test import APITestCase
 
+from apps.accounts.constants import Role
 from apps.core.models import SchoolSetting
-from apps.exams.tests.college import build_college, enter
+from apps.exams.tests.college import build_college, enter, make_user
 from apps.reports.models import TermResult
 from apps.reports.services import stats
 from apps.reports.services.compute import compute_results
@@ -63,6 +64,50 @@ class CollegeData:
 class ComputeTests(CollegeData, APITestCase):
     def setUp(self):
         compute_results(self.term.pk)
+
+    def test_one_semester_can_be_published_on_its_own(self):
+        self.client.force_authenticate(make_user(self.school, "tc.principal", Role.PRINCIPAL))
+        number = self.cse_a.class_level.number
+        url = "/api/results/publish/"
+
+        other = self.client.post(url, {"term": self.term.pk, "semester": number + 1})
+        self.assertEqual(other.status_code, 409, other.content)
+        self.assertFalse(TermResult.objects.filter(status=TermResult.Status.PUBLISHED).exists())
+
+        listed = self.client.get(f"/api/results/?term={self.term.pk}&semester={number + 1}").json()
+        self.assertEqual((listed["results"], listed["counts"]), ([], {}))
+
+        mine = self.client.post(url, {"term": self.term.pk, "semester": number})
+        self.assertEqual(mine.status_code, 200, mine.content)
+        self.assertEqual(
+            TermResult.objects.filter(status=TermResult.Status.PUBLISHED).count(), mine.json()["published"]
+        )
+
+    def test_remaking_grade_cards_counts_only_the_branchs_subjects(self):
+        self.client.force_authenticate(make_user(self.school, "tc.principal", Role.PRINCIPAL))
+        before = self.result_of(self.students[0])
+
+        response = self.client.post("/api/class/compute/", {"term": self.term.pk, "section": self.cse_a.pk})
+
+        self.assertEqual(response.status_code, 200, response.content)
+        after = self.result_of(self.students[0])
+        self.assertEqual(
+            (after.total_obtained, after.total_max, after.dept_rank, after.college_rank),
+            (before.total_obtained, before.total_max, before.dept_rank, before.college_rank),
+        )
+
+    def test_one_section_is_published_without_waiting_for_the_others(self):
+        TermResult.objects.filter(enrolment__section=self.ece_a).update(outcome=TermResult.Outcome.INCOMPLETE)
+        self.client.force_authenticate(make_user(self.school, "tc.principal", Role.PRINCIPAL))
+
+        response = self.client.post("/api/results/publish/", {"term": self.term.pk, "section": self.cse_a.pk})
+
+        self.assertEqual(response.status_code, 200, response.content)
+        published = TermResult.objects.filter(status=TermResult.Status.PUBLISHED)
+        self.assertEqual(set(published.values_list("enrolment__section", flat=True)), {self.cse_a.pk})
+        self.ds_mid.refresh_from_db()
+        self.nt_mid.refresh_from_db()
+        self.assertEqual((self.ds_mid.status == "published", self.nt_mid.status == "published"), (True, False))
 
     def test_totals_percentages_ranks_and_cohort_figures(self):
         expected = [

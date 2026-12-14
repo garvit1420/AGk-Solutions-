@@ -19,6 +19,8 @@ from apps.reports import class_api, college_api
 from apps.reports import parent_api as reports_parent_api
 from apps.schools import api as schools_api
 from apps.validation import api as validation_api
+from apps.validation import fix_requests
+from apps.audit import api as audit_api
 
 from apps.core.api import SettingsView
 from apps.core.features import gated
@@ -153,6 +155,12 @@ urlpatterns = [
     path("validation/summary/", validation_api.ValidationSummaryView.as_view(), name="validation-summary"),
     path("validation/demo-check/", validation_api.DemoCheckView.as_view(), name="validation-demo-check"),
     path("discrepancies/", validation_api.DiscrepancyListView.as_view(), name="discrepancies"),
+    path("discrepancies/<int:pk>/remove-entry/", fix_requests.RemoveWrongEntryView.as_view(), name="discrepancy-remove-entry"),
+    path("audit/", audit_api.AuditLogView.as_view(), name="audit-log"),
+    path("fix-requests/", fix_requests.FixRequestView.as_view(), name="fix-requests"),
+    path("fix-requests/updates/", fix_requests.FixUpdatesView.as_view(), name="fix-request-updates"),
+    path("fix-requests/mine/", fix_requests.MyFixRequestsView.as_view(), name="my-fix-requests"),
+    path("fix-requests/<int:pk>/check/", fix_requests.CheckFixView.as_view(), name="fix-request-check"),
     path("discrepancies/<int:pk>/close/", validation_api.CloseDiscrepancyView.as_view(), name="discrepancy-close"),
     # Results
     path("results/", reports_api.ResultListView.as_view(), name="results"),

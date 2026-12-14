@@ -14,7 +14,16 @@ from apps.academics.models import (
 from apps.accounts.constants import Role
 from apps.audit.models import AuditLog
 from apps.exams.models import Exam
-from apps.schools.models import AcademicYear, ClassLevel, Enrolment, School, Section, Student
+from apps.schools.models import (
+    AcademicYear,
+    ClassLevel,
+    Department,
+    Enrolment,
+    School,
+    Section,
+    Student,
+    Teacher,
+)
 
 User = get_user_model()
 PASSWORD = "x-12345678ab"
@@ -113,6 +122,42 @@ class TeachingTests(APITestCase):
             self.assertEqual(self.client.get(URL).status_code, 403, user.role)
             self.assertEqual(self.release(user, assignment.pk).status_code, 403, user.role)
         self.assertTrue(TeacherAssignment.objects.exists())
+
+    def test_principal_assigns_and_changes_the_teacher(self):
+        cse = Department.objects.create(school=self.school, code="CSE", name="Computer Science")
+        other = User.objects.create_staff_user(school=self.school, role=Role.TEACHER, short_username="s2", password=PASSWORD)
+        for number, user in enumerate((self.ramesh, other), start=1):
+            Teacher.objects.create(school=self.school, user=user, department=cse, employee_no=f"E{number}")
+        self.client.force_authenticate(self.principal)
+        for user in (self.ramesh, other):
+            body = {"section": self.sec7a.pk, "subject": self.maths7.pk, "teacher": user.pk}
+            self.assertEqual(self.client.post(URL, body, format="json").status_code, 204)
+            self.assertEqual(TeacherAssignment.objects.get().teacher, user)
+        self.client.force_authenticate(self.ramesh)
+        self.assertEqual(self.client.post(URL, body, format="json").status_code, 403)
+
+    def test_a_branch_section_lists_only_its_own_subjects(self):
+        cse = Department.objects.create(school=self.school, code="CSE", name="Computer Science")
+        ece = Department.objects.create(school=self.school, code="ECE", name="Electronics")
+        Student.objects.update(department=cse)
+        Subject.objects.filter(pk=self.english7.pk).update(department=ece)
+        # The students' enrolment is from an earlier year than the current one.
+        earlier = AcademicYear.objects.create(
+            school=self.school, name="2025-26", start_date="2025-04-01", end_date="2026-03-31"
+        )
+        Enrolment.objects.update(academic_year=earlier)
+        self.client.force_authenticate(self.principal)
+        rows = self.client.get(URL).json()["sections"]
+        names = {s["name"] for r in rows if r["id"] == self.sec7a.pk for s in r["subjects"]}
+        self.assertEqual(names, {"Maths"})
+
+    def test_a_term_shows_only_the_sections_that_sit_its_exams(self):
+        self.client.force_authenticate(self.principal)
+        term = self.exam.component.term_id
+        rows = self.client.get(URL, {"term": term}).json()["sections"]
+        self.assertEqual([r["id"] for r in rows], [self.sec7a.pk])
+        listed = self.client.get("/api/sections/", {"term": term}).json()["results"]
+        self.assertEqual([r["id"] for r in listed], [self.sec7a.pk])
 
     def test_anonymous_is_refused(self):
         self.client.force_authenticate(None)

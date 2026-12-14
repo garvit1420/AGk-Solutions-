@@ -2,14 +2,15 @@ import json
 from collections import Counter
 
 from django.conf import settings
-from django.db.models import Count
+from django.db.models import Count, Q
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.academics.api import resolve_term
+from apps.academics.api import resolve_department, resolve_semester, resolve_term
+from apps.academics.teaching import branch_section_ids, branches
 from apps.api.pagination import DefaultPagination
 from apps.api.permissions import CanResolveDiscrepancies, IsSchoolStaff
 from apps.audit.models import AuditLog
@@ -23,6 +24,20 @@ from .rules import REGISTRY, enabled_rules
 
 def demo_manifest_path(school, term):
     return settings.MEDIA_ROOT / "demo" / f"planted-{school.code}-term{term.pk}.json"
+
+
+def _narrow(qs, request):
+    """Narrows findings to the asked semester and branch.
+
+    Findings that belong to no section concern everyone, so they always stay.
+    """
+    wanted = Q()
+    semester, department = resolve_semester(request), resolve_department(request)
+    if semester is not None:
+        wanted &= Q(section__class_level__number=semester)
+    if department is not None:
+        wanted &= Q(section_id__in=branch_section_ids(school_of(request), department))
+    return qs.filter(Q(section__isnull=True) | wanted) if wanted else qs
 
 
 def _run_payload(run):
@@ -74,7 +89,7 @@ class ValidationSummaryView(APIView):
             .order_by("-created_at")
             .first()
         )
-        scope = Discrepancy.objects.filter(school=school, term=term)
+        scope = _narrow(Discrepancy.objects.filter(school=school, term=term), request)
         rows = (
             scope
             .values("rule_code", "severity", "status")
@@ -106,6 +121,7 @@ class ValidationSummaryView(APIView):
         return Response(
             {
                 "term": term.pk,
+                "branches": branches(school),
                 "last_run": _run_payload(last_run),
                 "open": {
                     "blocker": open_by_severity[Severity.BLOCKER],
@@ -138,6 +154,7 @@ class DiscrepancyListView(APIView):
             )
             .order_by("status", "rule_code", "section__class_level__number", "section__name", "id")
         )
+        qs = _narrow(qs, request)
         params = request.query_params
         for param, field in (
             ("severity", "severity"),

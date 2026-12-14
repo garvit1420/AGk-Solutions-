@@ -18,7 +18,7 @@ export function PapersPage() {
 
   return (
     <div className="grid gap-6">
-      <PageHeader title="My papers" description="The papers you are assigned to. Open one to enter marks." />
+      <PageHeader title="My subjects" description="The subjects you are assigned to. Open a paper to enter marks." />
       <ErrorAlert error={papers.error} fallback="Could not load your papers." />
       {papers.isPending ? (
         <Skeleton className="h-64 rounded-xl" />

@@ -18,6 +18,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useCurrentUser } from '@/features/auth/currentUser'
 import { useSections } from '@/features/school/queries'
 import { useTerm } from '@/features/term/termContext'
+import { TeacherBlockers } from '@/features/validation/TeacherBlockers'
 import { apiFetch } from '@/lib/api'
 import { formatDateTime } from '@/lib/format'
 import type {
@@ -45,33 +46,42 @@ export function ValidationPage() {
     mine: false,
   })
   const [page, setPage] = useState(1)
+  const [semester, setSemester] = useState('')
+  const [branch, setBranch] = useState('')
+  const sections = useSections()
+  const semesters = [...new Set((sections.data?.results ?? []).map((s) => s.class_number))].sort((a, b) => a - b)
 
   const summary = useQuery({
-    queryKey: ['validation-summary', termId],
-    queryFn: ({ signal }) => apiFetch<ValidationSummary>('/validation/summary/', { signal, query: { term: termId } }),
+    queryKey: ['validation-summary', termId, semester, branch],
+    queryFn: ({ signal }) =>
+      apiFetch<ValidationSummary>('/validation/summary/', { signal, query: { term: termId, semester, department: branch } }),
+    placeholderData: keepPreviousData,
   })
   const demo = useQuery({
     queryKey: ['validation-demo', termId],
     queryFn: ({ signal }) => apiFetch<DemoCheck>('/validation/demo-check/', { signal, query: { term: termId } }),
   })
   const pending = useQuery({
-    queryKey: ['pending-teachers', termId],
+    queryKey: ['pending-teachers', termId, semester, branch],
     queryFn: ({ signal }) =>
-      apiFetch<{ results: PendingTeacher[] }>('/exams/pending-teachers/', { signal, query: { term: termId } }),
+      apiFetch<{ results: PendingTeacher[] }>('/exams/pending-teachers/', {
+        signal,
+        query: { term: termId, semester, department: branch },
+      }),
   })
   const pendingTeachers = pending.data?.results ?? []
   const findings = useQuery({
-    queryKey: ['discrepancies', termId, filters, page],
+    queryKey: ['discrepancies', termId, semester, branch, filters, page],
     queryFn: ({ signal }) =>
       apiFetch<Paginated<DiscrepancyRow>>('/discrepancies/', {
         signal,
-        query: { term: termId, ...filters, mine: filters.mine ? '1' : '', page },
+        query: { term: termId, semester, department: branch, ...filters, mine: filters.mine ? '1' : '', page },
       }),
     placeholderData: keepPreviousData,
   })
 
   const refreshAll = () => {
-    for (const key of ['validation-summary', 'validation-demo', 'discrepancies', 'pending-teachers', 'dashboard']) {
+    for (const key of ['fix-requests', 'validation-summary', 'validation-demo', 'discrepancies', 'pending-teachers', 'dashboard']) {
       void queryClient.invalidateQueries({ queryKey: [key] })
     }
   }
@@ -115,6 +125,48 @@ export function ValidationPage() {
 
       {demo.data?.available && <DemoBanner demo={demo.data} />}
 
+      <div className="flex flex-wrap items-end gap-3">
+        <FilterSelect
+          label="Semester"
+          value={semester}
+          onChange={(v) => {
+            setSemester(v)
+            setFilter('section', '')
+          }}
+        >
+          <option value="">All semesters</option>
+          {semesters.map((n) => (
+            <option key={n} value={n}>
+              {user.term_label} {n}
+            </option>
+          ))}
+        </FilterSelect>
+        <FilterSelect
+          label="Branch"
+          value={branch}
+          onChange={(v) => {
+            setBranch(v)
+            setFilter('section', '')
+          }}
+        >
+          <option value="">All branches</option>
+          {s?.branches.map((b) => (
+            <option key={b.id} value={b.id}>
+              {b.code}
+            </option>
+          ))}
+        </FilterSelect>
+        {(semester || branch) && (
+          <p className="pb-2 text-sm text-muted-foreground">
+            Numbers and lists below are for{' '}
+            {[semester && `${user.term_label} ${semester}`, s?.branches.find((b) => String(b.id) === branch)?.code]
+              .filter(Boolean)
+              .join(' · ')}{' '}
+            only.
+          </p>
+        )}
+      </div>
+
       <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         <Stat label="Open blockers" value={s?.open.blocker} tone="text-red-600" hint="Must be fixed before publishing" />
         <Stat label="Open warnings" value={s?.open.warning} tone="text-amber-600" hint="Need a human decision" />
@@ -140,6 +192,8 @@ export function ValidationPage() {
           </CardContent>
         </Card>
       </div>
+
+      {canResolve && <TeacherBlockers termId={termId} semester={semester} branch={branch} />}
 
       <div className="grid gap-4 lg:grid-cols-[2fr_3fr]">
         <Card>
@@ -219,7 +273,10 @@ export function ValidationPage() {
             <option value="warning">Warnings</option>
             <option value="info">Info</option>
           </FilterSelect>
-          <SectionFilter value={filters.section} onChange={(v) => setFilter('section', v)} />
+          <SectionFilter
+            semester={semester}
+            sectionIds={s?.branches.find((b) => String(b.id) === branch)?.section_ids}
+            value={filters.section} onChange={(v) => setFilter('section', v)} />
           <label className="flex items-center gap-2 pb-1.5 text-sm">
             <input type="checkbox" checked={filters.mine} onChange={(e) => setFilter('mine', e.target.checked)} />
             Assigned to me
@@ -371,9 +428,21 @@ function FilterSelect({
   )
 }
 
-function SectionFilter({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+function SectionFilter({
+  semester,
+  sectionIds,
+  value,
+  onChange,
+}: {
+  semester: string
+  sectionIds?: number[]
+  value: string
+  onChange: (v: string) => void
+}) {
   const sections = useSections()
-  const options = sections.data?.results ?? []
+  const options = (sections.data?.results ?? []).filter(
+    (s) => (!semester || String(s.class_number) === semester) && (!sectionIds || sectionIds.includes(s.id)),
+  )
   return (
     <FilterSelect label="Section" value={value} onChange={onChange}>
       <option value="">All sections</option>

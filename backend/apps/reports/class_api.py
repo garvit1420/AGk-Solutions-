@@ -16,6 +16,7 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.academics.api import resolve_term
+from apps.academics.teaching import subjects_of_section
 from apps.academics.models import Subject, TeacherAssignment
 from apps.api.permissions import CanManageClass
 from apps.audit.models import AuditLog
@@ -26,12 +27,16 @@ from apps.schools.models import Enrolment, Section
 
 from . import services
 from .models import TermResult
+from .services import compute
 
 MAX_REMARK_LENGTH = 300
 
 
 def _visible_sections(request):
     sections = Section.objects.filter(school=school_of(request)).select_related("class_level")
+    term = request.query_params.get("term", "")
+    if term.isdigit():
+        sections = sections.filter(pk__in=Exam.objects.filter(component__term_id=term).values("section_id"))
     return sections.order_by("class_level__number", "name")
 
 
@@ -76,6 +81,7 @@ class ClassSheetView(APIView):
             if in_scheme
             else []
         )
+        subjects = subjects_of_section(school, section, subjects)
         enrolments = [e for e in scheme_enrolments(school, term) if e.section_id == section.id]
         enrolments.sort(key=lambda e: e.roll_number)
         attendance_map = services.attendance_percent_by_enrolment(school, [e.id for e in enrolments])
@@ -192,7 +198,17 @@ class ClassComputeView(APIView):
         data.is_valid(raise_exception=True)
         section = _section_for(request, data.validated_data["section"])
         term = resolve_term(request)
-        count = services.compute_results(school_of(request), term, section=section)
+        school = school_of(request)
+        if not compute.is_college_term(school):
+            count = services.compute_results(school, term, section=section)
+        elif TermResult.objects.filter(
+            school=school, term=term, enrolment__section=section, status=TermResult.Status.PUBLISHED
+        ).exists():
+            # The college computation rewrites whatever it is given, and what
+            # students have already received must not move.
+            return Response({"detail": "These results are published and cannot be remade."}, status=409)
+        else:
+            count = compute.compute_results(term.pk, user=request.user, section_id=section.pk)
         return Response({"computed": count, "section": str(section)})
 
 

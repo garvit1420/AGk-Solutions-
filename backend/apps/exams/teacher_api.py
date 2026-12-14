@@ -41,6 +41,8 @@ def _paper_payload(paper):
         "section": str(paper.section),
         "max_marks": str(paper.component.max_marks),
         "exam_date": paper.held_on,
+        # Feedback only helps while a later exam can still be improved.
+        "ai_analysis": paper.component.part == "internal",
         "locked": paper.status == Exam.Status.PUBLISHED,
     }
 

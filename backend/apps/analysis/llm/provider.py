@@ -22,6 +22,14 @@ class ProviderError(Exception):
     """The provider could not be reached or refused. Not retried."""
 
 
+class RateLimited(ProviderError):
+    """Too many requests for now; ``wait`` is how many seconds to hold back."""
+
+    def __init__(self, wait):
+        super().__init__("The AI service's usage limit is reached. Try again later.")
+        self.wait = wait
+
+
 class BadJSON(Exception):
     """The provider answered, but not with a JSON object. Retried."""
 
@@ -60,6 +68,12 @@ def _post(url, body, headers, timeout):
         with urllib.request.urlopen(request, timeout=timeout) as response:
             return json.loads(response.read())
     except urllib.error.HTTPError as exc:
+        if exc.code == 429:
+            try:
+                wait = float(exc.headers.get("Retry-After"))
+            except (TypeError, ValueError):
+                wait = 20.0
+            raise RateLimited(max(1.0, wait)) from None
         # The body can echo request content, so only the status is kept.
         raise ProviderError(f"The AI service answered with HTTP {exc.code}.") from None
     except (urllib.error.URLError, TimeoutError, OSError):
@@ -168,6 +182,8 @@ class FakeProvider(Provider):
         },
         "AggregateOut": {
             "summary": "Basics are fine; trees need work.",
+            "went_well": [{"topic": "Stacks", "detail": "You knew the order a stack follows."}],
+            "gaps": [{"topic": "Binary trees", "missing": "You did not show how to insert a node."}],
             "topics": [
                 {"name": "Stacks", "strength": "ok", "evidence": ["1"]},
                 {"name": "Binary trees", "strength": "weak", "evidence": ["2"]},

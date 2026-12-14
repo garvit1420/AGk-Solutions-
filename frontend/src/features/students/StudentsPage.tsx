@@ -1,11 +1,11 @@
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { useSearchParams } from 'react-router'
-import { ChevronLeft, ChevronRight, Download, Search, Upload } from 'lucide-react'
+import { ChevronLeft, ChevronRight, Download, Search, Upload, UserPlus, X } from 'lucide-react'
 
 import { Alert, AlertDescription } from '@/components/ui/alert'
 import { Badge } from '@/components/ui/badge'
-import { SuccessAlert } from '@/components/common'
+import { Select, SuccessAlert } from '@/components/common'
 import { UploadBox } from '@/components/UploadBox'
 import { StudentLoginsPanel } from './StudentLoginsPanel'
 import { Button } from '@/components/ui/button'
@@ -40,20 +40,21 @@ export function StudentsPage() {
   const [page, setPage] = useState(1)
   const search = useDebouncedValue(searchInput.trim())
 
-  // One class at a time, opening on the first.
+  const [panelOpen, setPanelOpen] = useState(false)
   const classes = useStudentClasses()
   const [params, setParams] = useSearchParams()
-  const picked = params.get('section')
-  const fallback = classes.data?.[0]
-  const section = picked === 'all' ? '' : picked && picked !== 'all' ? picked : String(fallback?.id ?? '')
+  const semester = params.get('semester') ?? ''
+  const branch = params.get('branch') ?? ''
+  const semesters = [...new Set((classes.data ?? []).map((c) => c.semester))].sort((a, b) => a - b)
+  const branches = [...new Set((classes.data ?? []).map((c) => c.branch))].sort()
   const classLabel = new Map((classes.data ?? []).map((c) => [c.id, c.label]))
-  const chosenClass = classes.data?.find((c) => String(c.id) === section)
-  const students = useStudents({ search, page, section, enabled: classes.isSuccess })
+  const students = useStudents({ search, page, section: '', semester, branch })
 
-  function pickClass(value: string) {
-    setParams({ section: value }, { replace: true })
+  function pick(next: { semester: string; branch: string }) {
+    setParams(Object.fromEntries(Object.entries(next).filter(([, value]) => value)), { replace: true })
     setPage(1)
   }
+  const chosen = [semester && `${term} ${semester}`, branch].filter(Boolean).join(' - ')
   const total = students.data?.count ?? 0
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
 
@@ -68,54 +69,59 @@ export function StudentsPage() {
         <div>
           <h1 className="text-2xl font-semibold tracking-tight">Students</h1>
           <p className="text-sm text-muted-foreground">
-            {students.data ? `${total.toLocaleString('en-IN')} ${chosenClass ? `in ${chosenClass.label}` : 'on record'}` : 'Loading…'}
+            {students.data ? `${total.toLocaleString('en-IN')} ${chosen ? `in ${chosen}` : 'on record'}` : 'Loading…'}
           </p>
         </div>
-        <div className="relative w-full sm:w-72">
-          <Search
-            className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
-            aria-hidden
-          />
-          <Input
-            type="search"
-            placeholder="Search name or admission no."
-            aria-label="Search students"
-            className="pl-8"
-            value={searchInput}
-            onChange={(e) => handleSearchChange(e.target.value)}
-          />
-        </div>
+        {canAdd && (
+          <Button variant={panelOpen ? 'secondary' : 'default'} aria-expanded={panelOpen} onClick={() => setPanelOpen((v) => !v)}>
+            {panelOpen ? <X aria-hidden /> : <UserPlus aria-hidden />}
+            {panelOpen ? 'Close' : 'Add students & logins'}
+          </Button>
+        )}
       </div>
 
-      {classes.data && classes.data.length > 0 && (
-        <div className="flex flex-wrap gap-2" role="tablist" aria-label={term}>
-          <Button
-            role="tab"
-            aria-selected={section === ''}
-            size="sm"
-            variant={section === '' ? 'default' : 'outline'}
-            onClick={() => pickClass('all')}
-          >
-            All {term}s
-          </Button>
-          {classes.data.map((c) => (
-            <Button
-              key={c.id}
-              role="tab"
-              aria-selected={String(c.id) === section}
-              size="sm"
-              variant={String(c.id) === section ? 'default' : 'outline'}
-              onClick={() => pickClass(String(c.id))}
-            >
-              {c.label}
-              {c.mine && ' (my section)'}
-              <span className="ml-1 opacity-70">· {c.students}</span>
-            </Button>
-          ))}
-        </div>
-      )}
+      <Card className="py-4">
+        <CardContent className="flex flex-wrap items-end gap-3">
+          <label className="grid w-full gap-1 text-sm sm:w-48">
+            {term}
+            <Select value={semester} onChange={(e) => pick({ semester: e.target.value, branch })}>
+              <option value="">All {term.toLowerCase()}s</option>
+              {semesters.map((n) => (
+                <option key={n} value={n}>
+                  {term} {n}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <label className="grid w-full gap-1 text-sm sm:w-48">
+            Branch
+            <Select value={branch} onChange={(e) => pick({ semester, branch: e.target.value })}>
+              <option value="">All branches</option>
+              {branches.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
+              ))}
+            </Select>
+          </label>
+          <div className="relative w-full sm:ml-auto sm:w-72">
+            <Search
+              className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground"
+              aria-hidden
+            />
+            <Input
+              type="search"
+              placeholder="Search name or admission no."
+              aria-label="Search students"
+              className="pl-8"
+              value={searchInput}
+              onChange={(e) => handleSearchChange(e.target.value)}
+            />
+          </div>
+        </CardContent>
+      </Card>
 
-      {canAdd && (
+      {canAdd && panelOpen && (
         <Card className="py-4">
           <CardContent className="grid gap-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
@@ -162,7 +168,7 @@ export function StudentsPage() {
         </Card>
       )}
       {notice && <SuccessAlert>{notice}</SuccessAlert>}
-      {canAdd && <StudentLoginsPanel />}
+      {canAdd && panelOpen && <StudentLoginsPanel />}
 
       {students.isError && (
         <Alert variant="destructive">
@@ -211,7 +217,7 @@ export function StudentsPage() {
                   <TableCell className="font-mono text-xs">{student.admission_number}</TableCell>
                   <TableCell className="font-medium">
                     {student.full_name}
-                    {section === '' && student.section ? (
+                    {!(semester && branch) && student.section ? (
                       <div className="text-xs font-normal text-muted-foreground">
                         {classLabel.get(student.section)}
                       </div>

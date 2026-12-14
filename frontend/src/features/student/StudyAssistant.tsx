@@ -7,17 +7,46 @@ import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { apiFetch } from '@/lib/api'
-import type { AssistantHistory } from '@/types/college'
+import type { AssistantHistory, FeedbackDetail, FeedbackRow } from '@/types/college'
+import type { SemesterSummary } from '@/types/portal'
 
-const STARTERS = [
-  'Make a 7-day study plan for my weakest subjects',
-  'How should I clear my backlogs?',
-  'Break down my semester performance',
-  'What should I revise first?',
-]
 const KEY = ['study-assistant']
 
+/** Questions the assistant can actually answer for this student. */
+function useStarters() {
+  const list = useQuery({
+    queryKey: ['my-feedback'],
+    queryFn: ({ signal }) => apiFetch<{ results: FeedbackRow[] }>('/me/feedback/', { signal }),
+  })
+  const latest = list.data?.results[0]
+  const detail = useQuery({
+    queryKey: ['my-feedback', latest?.id],
+    queryFn: ({ signal }) => apiFetch<FeedbackDetail>(`/me/feedback/${latest?.id}/`, { signal }),
+    enabled: !!latest,
+  })
+  const semesters = useQuery({
+    queryKey: ['my-semesters'],
+    queryFn: ({ signal }) => apiFetch<{ results: SemesterSummary[] }>('/me/semesters/', { signal }),
+  })
+  const areas = detail.data?.result_json.improvement_areas ?? []
+  const top = [...areas].sort((a, b) => a.priority - b.priority)[0]
+
+  return [
+    ...(latest
+      ? [
+          `What should I revise first in ${latest.subject_name}?`,
+          ...(top ? [`How can I improve in ${top.topic}?`] : []),
+          'What did I do well, and what did I miss?',
+          'Make a 7-day study plan from my feedback',
+        ]
+      : ['Which subject needs the most attention?']),
+    ...(semesters.data?.results.some((r) => r.status === 'backlog') ? ['How should I clear my backlogs?'] : []),
+    'Break down my semester performance',
+  ]
+}
+
 export function StudyAssistant() {
+  const starters = useStarters()
   const client = useQueryClient()
   const [draft, setDraft] = useState('')
   const thread = useRef<HTMLDivElement>(null)
@@ -89,7 +118,7 @@ export function StudyAssistant() {
         )}
 
         <div className="flex flex-wrap gap-2">
-          {STARTERS.map((prompt) => (
+          {starters.map((prompt) => (
             <Button
               key={prompt}
               type="button"

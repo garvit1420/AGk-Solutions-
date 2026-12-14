@@ -81,6 +81,10 @@ const router = createBrowserRouter([
                 lazy: async () => ({ Component: (await import('@/features/teacher/PaperPage')).PaperPage }),
               },
               {
+                path: 'fixes',
+                lazy: async () => ({ Component: (await import('@/features/teacher/FixRequestsPage')).FixRequestsPage }),
+              },
+              {
                 path: 'results',
                 lazy: async () => ({ Component: (await import('@/features/teacher/ResultsPage')).TeacherResultsPage }),
               },
@@ -136,6 +140,10 @@ const router = createBrowserRouter([
           {
             path: 'my-classes',
             lazy: async () => ({ Component: (await import('@/features/teaching/MyClassesPage')).MyClassesPage }),
+          },
+          {
+            path: 'activity',
+            lazy: async () => ({ Component: (await import('@/features/audit/ActivityPage')).ActivityPage }),
           },
           {
             path: 'validation',
