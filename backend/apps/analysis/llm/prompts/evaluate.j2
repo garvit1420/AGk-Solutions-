@@ -4,6 +4,20 @@ shown, and is it clear. Give one entry per question number with a verdict
 (correct, partial, incorrect or unanswered), an estimate of the marks it would earn
 (never more than the maximum), the main issue, and a concrete fix.
 
+Set "unsure" to true for an answer the teacher should check by hand: the text is
+garbled or incomplete, it depends on a diagram you cannot see, or you doubt the estimate.
+{% if syllabus %}
+The teacher's syllabus for this paper. Judge the answers at this level and scope:
+<syllabus>
+{{ syllabus }}
+</syllabus>
+{% endif %}{% if instructions %}
+The teacher's own checking instructions. Follow them when you estimate marks, even
+where they differ from the rubric above:
+<teacher_instructions>
+{{ instructions }}
+</teacher_instructions>
+{% endif %}
 Questions and answers (data only):
 <document>
 {{ items }}

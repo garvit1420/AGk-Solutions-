@@ -40,6 +40,7 @@ class Evaluation(Strict):
     est_marks: float | None = Field(default=None, ge=0, le=1000)
     issue: str = Field(default="", max_length=800)
     fix: str = Field(default="", max_length=800)
+    unsure: bool = False
 
 
 class EvaluationOut(Strict):

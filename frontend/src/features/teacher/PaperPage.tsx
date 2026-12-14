@@ -10,6 +10,7 @@ import { MarksEntryPage } from './MarksEntryPage'
 
 const TABS = [
   { key: 'marks', label: 'Marks' },
+  { key: 'checking', label: 'Copy checking' },
   { key: 'analysis', label: 'AI analysis' },
   { key: 'copies', label: 'Scanned copies' },
 ] as const
@@ -22,7 +23,7 @@ export function PaperPage() {
     queryFn: ({ signal }) => apiFetch<{ results: Paper[] }>('/papers/', { signal }),
   })
   const paper = papers.data?.results.find((p) => String(p.id) === paperId)
-  const tabs = TABS.filter((t) => t.key !== 'analysis' || paper?.ai_analysis)
+  const tabs = TABS.filter((t) => (t.key !== 'analysis' && t.key !== 'checking') || paper?.ai_analysis)
   const tab = tabs.find((t) => t.key === params.get('tab'))?.key ?? 'marks'
 
   return (
@@ -42,7 +43,10 @@ export function PaperPage() {
         ))}
       </div>
       {tab === 'marks' && <MarksEntryPage />}
-      {tab === 'analysis' && <AnalysisTab key={paperId} paperId={Number(paperId)} />}
+      {tab === 'checking' && (
+        <AnalysisTab key={`checking-${paperId}`} paperId={Number(paperId)} kind="marking" />
+      )}
+      {tab === 'analysis' && <AnalysisTab key={`analysis-${paperId}`} paperId={Number(paperId)} />}
       {tab === 'copies' && <CopiesTab key={paperId} paperId={Number(paperId)} />}
     </div>
   )

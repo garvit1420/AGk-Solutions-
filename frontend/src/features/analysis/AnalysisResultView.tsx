@@ -35,8 +35,10 @@ export function AnalysisResultView({ result }: { result: AnalysisResult }) {
       .map((q) => ({ topic: q.topic, missing: q.issue }))
 
   // A total is only shown when every question has both numbers.
-  const scored = result.questions.every((q) => q.est_marks !== null && q.max_marks !== null)
-  const got = result.questions.reduce((sum, q) => sum + (q.est_marks ?? 0), 0)
+  const checked = result.questions.every((q) => q.awarded !== undefined)
+  const marksOf = (q: AnalysisResult['questions'][number]) => q.awarded ?? q.est_marks
+  const scored = result.questions.every((q) => marksOf(q) !== null && q.max_marks !== null)
+  const got = result.questions.reduce((sum, q) => sum + (marksOf(q) ?? 0), 0)
   const outOf = result.questions.reduce((sum, q) => sum + (q.max_marks ?? 0), 0)
 
   return (
@@ -49,13 +51,15 @@ export function AnalysisResultView({ result }: { result: AnalysisResult }) {
                 {got}
                 <span className="text-base text-muted-foreground"> / {outOf}</span>
               </div>
-              <div className="text-xs text-muted-foreground">AI estimate</div>
+              <div className="text-xs text-muted-foreground">{checked ? "Teacher's marks" : 'AI estimate'}</div>
             </div>
           )}
           <p className="min-w-56 flex-1 leading-relaxed">{result.summary}</p>
           <p className="flex w-full items-center gap-1.5 text-xs text-muted-foreground">
             <Info className="size-3.5 shrink-0" aria-hidden />
-            This is an AI estimate, not your teacher's marks. Confidence: {result.confidence}.
+            {checked
+              ? 'Your teacher checked these marks. The comments are written by AI.'
+              : `This is an AI estimate, not your teacher's marks. Confidence: ${result.confidence}.`}
           </p>
         </CardContent>
       </Card>
@@ -164,7 +168,7 @@ export function AnalysisResultView({ result }: { result: AnalysisResult }) {
                     </span>
                     <ToneBadge tone={v.tone}>{v.label}</ToneBadge>
                     <span className="ml-auto tabular-nums">
-                      {q.est_marks ?? '—'}
+                      {marksOf(q) ?? '—'}
                       {q.max_marks !== null && ` / ${q.max_marks}`}
                     </span>
                   </div>
@@ -184,7 +188,9 @@ export function AnalysisResultView({ result }: { result: AnalysisResult }) {
 
       {result.limitations.length > 0 && (
         <ul className="list-disc pl-5 text-xs text-muted-foreground">
-          {result.limitations.map((text) => (
+          {result.limitations
+            .filter((text) => !checked || !text.startsWith('Marks are estimates'))
+            .map((text) => (
             <li key={text}>{text}</li>
           ))}
         </ul>

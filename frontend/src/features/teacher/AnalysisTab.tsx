@@ -23,6 +23,7 @@ interface Setup {
   unavailable: string | null
   roster: { roll_no: number; name: string }[]
   max_file_mb: number
+  last: { syllabus: string; instructions: string }
 }
 
 const TONE: Record<AnalysisStatus, 'good' | 'bad' | 'info' | 'neutral'> = {
@@ -43,10 +44,15 @@ const LABEL: Record<AnalysisStatus, string> = {
 }
 
 /** "07.pdf" is roll number 7; anything else is left for the teacher to fill. */
-export function AnalysisTab({ paperId }: { paperId: number }) {
+/** `marking` is copy checking: marks to approve. `feedback` is advice for the student. */
+type Kind = 'feedback' | 'marking'
+
+export function AnalysisTab({ paperId, kind = 'feedback' }: { paperId: number; kind?: Kind }) {
+  const marking = kind === 'marking'
   const setup = useQuery({
-    queryKey: ['analysis-batches', paperId],
-    queryFn: ({ signal }) => apiFetch<Setup>(`/papers/${paperId}/analysis-batches/`, { signal }),
+    queryKey: ['analysis-batches', paperId, kind],
+    queryFn: ({ signal }) =>
+      apiFetch<Setup>(`/papers/${paperId}/analysis-batches/`, { query: { kind }, signal }),
   })
   const [chosen, setChosen] = useState<number | null>(null)
   const selected = chosen ?? setup.data?.results[0]?.id ?? null
@@ -54,8 +60,12 @@ export function AnalysisTab({ paperId }: { paperId: number }) {
   return (
     <div className="grid gap-4">
       <PageHeader
-        title="AI analysis"
-        description="Upload the question paper and answer sheets, check what the model found, then release it to students."
+        title={marking ? 'Copy checking' : 'AI analysis'}
+        description={
+          marking
+            ? 'Upload the question paper and answer sheets, check the suggested marks and approve them.'
+            : 'Upload the question paper and answer sheets, check what the model found, then release it to students.'
+        }
       />
       <ErrorAlert error={setup.error} fallback="Could not load this paper." />
       {setup.isPending && <Skeleton className="h-64 rounded-xl" />}
@@ -66,7 +76,7 @@ export function AnalysisTab({ paperId }: { paperId: number }) {
               <AlertDescription className="text-foreground">{setup.data.unavailable}</AlertDescription>
             </Alert>
           ) : (
-            <UploadForm paperId={paperId} setup={setup.data} onStarted={setChosen} />
+            <UploadForm paperId={paperId} kind={kind} setup={setup.data} onStarted={setChosen} />
           )}
           {setup.data.results.length > 1 && (
             <div className="flex flex-wrap gap-2">
@@ -82,8 +92,8 @@ export function AnalysisTab({ paperId }: { paperId: number }) {
               ))}
             </div>
           )}
-          {selected && <Batch key={selected} id={selected} paperId={paperId} />}
-          {setup.data.results.length > 0 && <Summary paperId={paperId} />}
+          {selected && <Batch key={selected} id={selected} paperId={paperId} marking={marking} />}
+          {!marking && setup.data.results.length > 0 && <Summary paperId={paperId} />}
         </>
       )}
     </div>
@@ -92,16 +102,20 @@ export function AnalysisTab({ paperId }: { paperId: number }) {
 
 function UploadForm({
   paperId,
+  kind,
   setup,
   onStarted,
 }: {
   paperId: number
+  kind: Kind
   setup: Setup
   onStarted: (id: number) => void
 }) {
   const queryClient = useQueryClient()
   const [question, setQuestion] = useState<File[]>([])
   const [sheets, setSheets] = useState<File[]>([])
+  const [syllabus, setSyllabus] = useState(setup.last.syllabus)
+  const [instructions, setInstructions] = useState(setup.last.instructions)
   // Keyed by the file itself, so removing one row cannot shift another's number.
   const [typed, setTyped] = useState(() => new Map<File, string>())
   const rollOf = (file: File) => typed.get(file) ?? rollFromName(file.name)
@@ -111,6 +125,9 @@ function UploadForm({
   const submit = useMutation({
     mutationFn: () => {
       const form = new FormData()
+      form.set('kind', kind)
+      form.set('syllabus', syllabus)
+      form.set('instructions', instructions)
       for (const file of question) form.set('question_paper', file)
       for (const file of sheets) {
         form.append('answer_sheets', file)
@@ -145,6 +162,30 @@ function UploadForm({
             ))}
           </ul>
         )}
+        <div className={kind === 'marking' ? 'grid gap-4 sm:grid-cols-2' : 'hidden'}>
+          <div className="grid content-start gap-1.5">
+            <Label htmlFor="syllabus">Syllabus for this paper</Label>
+            <Textarea
+              id="syllabus"
+              rows={4}
+              maxLength={4000}
+              placeholder="Unit 1: Arrays, stacks, queues. Unit 2: Linked lists."
+              value={syllabus}
+              onChange={(e) => setSyllabus(e.target.value)}
+            />
+          </div>
+          <div className="grid content-start gap-1.5">
+            <Label htmlFor="instructions">How to check</Label>
+            <Textarea
+              id="instructions"
+              rows={4}
+              maxLength={2000}
+              placeholder="Definition 1 mark, explanation 2, diagram 1. Do not cut marks for spelling."
+              value={instructions}
+              onChange={(e) => setInstructions(e.target.value)}
+            />
+          </div>
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <Dropzone label="Question paper" hint="One file for the whole section" files={question} onChange={setQuestion} />
           <Dropzone
@@ -187,14 +228,14 @@ function UploadForm({
         )}
         <Button className="w-fit" disabled={!ready || submit.isPending} onClick={() => submit.mutate()}>
           {submit.isPending ? <Loader2 className="animate-spin" aria-hidden /> : <Upload aria-hidden />}
-          Analyse {sheets.length || ''}
+          {kind === 'marking' ? 'Check' : 'Analyse'} {sheets.length || ''}
         </Button>
       </CardContent>
     </Card>
   )
 }
 
-function Batch({ id, paperId }: { id: number; paperId: number }) {
+function Batch({ id, paperId, marking }: { id: number; paperId: number; marking: boolean }) {
   const queryClient = useQueryClient()
   const [reviewing, setReviewing] = useState<number | null>(null)
   const batch = useQuery({
@@ -237,7 +278,8 @@ function Batch({ id, paperId }: { id: number; paperId: number }) {
               <TableHead>Roll</TableHead>
               <TableHead>Student</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead className="text-right">Feedback</TableHead>
+              {marking && <TableHead>Approved marks</TableHead>}
+              <TableHead className="text-right">{marking ? 'Copy' : 'Feedback'}</TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -246,13 +288,20 @@ function Batch({ id, paperId }: { id: number; paperId: number }) {
                 <TableCell>{item.roll_no ?? '—'}</TableCell>
                 <TableCell>{item.student}</TableCell>
                 <TableCell>
-                  <ToneBadge tone={TONE[item.status]}>{LABEL[item.status]}</ToneBadge>
+                  <ToneBadge tone={TONE[item.status]}>
+                    {marking && item.status === 'done' ? 'Checked' : LABEL[item.status]}
+                  </ToneBadge>
                   {item.error && <div className="text-xs text-destructive">{item.error}</div>}
                 </TableCell>
+                {marking && (
+                  <TableCell className="tabular-nums">
+                    {item.marks_approved ? Number(item.marks_approved) : '—'}
+                  </TableCell>
+                )}
                 <TableCell className="text-right">
                   {(item.status === 'done' || item.status === 'released') && (
                     <Button size="sm" variant="outline" onClick={() => setReviewing(item.id)}>
-                      {item.status === 'done' ? 'Review' : 'View'}
+                      {marking ? (item.marks_approved ? 'View' : 'Check') : item.status === 'done' ? 'Review' : 'View'}
                     </Button>
                   )}
                 </TableCell>
@@ -261,7 +310,7 @@ function Batch({ id, paperId }: { id: number; paperId: number }) {
           </TableBody>
         </Table>
         <div className="flex flex-wrap gap-2">
-          {toReview > 0 && (
+          {!marking && toReview > 0 && (
             <Button
               disabled={release.isPending}
               onClick={() => {
@@ -281,6 +330,7 @@ function Batch({ id, paperId }: { id: number; paperId: number }) {
         {reviewing && (
           <Review
             id={reviewing}
+            marking={marking}
             onClose={() => {
               setReviewing(null)
               refresh()
@@ -292,18 +342,137 @@ function Batch({ id, paperId }: { id: number; paperId: number }) {
   )
 }
 
-function Review({ id, onClose }: { id: number; onClose: () => void }) {
+function Review({ id, marking, onClose }: { id: number; marking: boolean; onClose: () => void }) {
   const detail = useQuery({
     queryKey: ['analysis', id],
     queryFn: ({ signal }) => apiFetch<AnalysisReview>(`/analyses/${id}/`, { signal }),
     gcTime: 0,
   })
+  const data = detail.data
   return (
-    <Dialog open onClose={onClose} title={detail.data ? detail.data.student : 'Feedback'} side>
+    <Dialog
+      open
+      onClose={onClose}
+      title={data ? `${data.student} · ${data.exam_name}` : 'Loading…'}
+      side
+      wide={marking}
+    >
       <ErrorAlert error={detail.error} />
       {detail.isPending && <Skeleton className="h-64" />}
-      {detail.data?.result_json && <ReviewForm analysis={detail.data} onReleased={onClose} />}
+      {data?.result_json &&
+        (marking ? (
+          <div className="grid items-start gap-4 lg:grid-cols-2">
+            <SheetView id={data.id} mime={data.sheet_mime} />
+            <MarksForm analysis={data} />
+          </div>
+        ) : (
+          <ReviewForm analysis={data} onReleased={onClose} />
+        ))}
     </Dialog>
+  )
+}
+
+function SheetView({ id, mime }: { id: number; mime: string | null }) {
+  const source = `/api/analyses/${id}/sheet/`
+  if (!mime)
+    return <p className="text-sm text-muted-foreground">The scanned sheet is no longer stored.</p>
+  return (
+    <div className="lg:sticky lg:top-0">
+      {mime === 'application/pdf' ? (
+        <iframe title="Scanned answer sheet" src={source} className="h-[75svh] w-full rounded-xl border" />
+      ) : (
+        <img alt="Scanned answer sheet" src={source} className="w-full rounded-xl border" />
+      )}
+    </div>
+  )
+}
+
+/** The model's marks, question by question, for the teacher to correct and approve. */
+function MarksForm({ analysis }: { analysis: AnalysisReview }) {
+  const queryClient = useQueryClient()
+  const questions = analysis.result_json?.questions ?? []
+  const [marks, setMarks] = useState(() => questions.map((q) => String(q.awarded ?? q.est_marks ?? '')))
+  const [reason, setReason] = useState('')
+  const total = marks.reduce((sum, value) => sum + (Number(value) || 0), 0)
+  const current = analysis.current_mark
+  const changes = current !== null && Number(current) !== total
+  const over = total > Number(analysis.exam_max)
+  const filled = marks.every((value) => value.trim() !== '' && !Number.isNaN(Number(value)))
+
+  const approve = useMutation({
+    mutationFn: () =>
+      apiFetch<AnalysisReview>(`/analyses/${analysis.id}/marks/`, {
+        method: 'POST',
+        body: { marks, reason },
+      }),
+    onSuccess: (saved) => {
+      queryClient.setQueryData(['analysis', analysis.id], saved)
+      void queryClient.invalidateQueries({ queryKey: ['analysis-batch', analysis.batch_id] })
+    },
+  })
+
+  return (
+    <div className="grid gap-3">
+      {questions.map((q, i) => (
+        <fieldset key={i} className="grid min-w-0 gap-1.5 rounded-lg border p-3">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="font-medium">
+              Q{q.no}. {q.topic}
+            </span>
+            {q.unsure && <ToneBadge tone="warn">Check yourself</ToneBadge>}
+            <span className="ml-auto flex items-center gap-1.5">
+              <Input
+                aria-label={`Marks for question ${q.no}`}
+                inputMode="decimal"
+                className="w-20"
+                value={marks[i]}
+                onChange={(e) => setMarks(marks.map((m, j) => (j === i ? e.target.value : m)))}
+              />
+              <span className="text-sm text-muted-foreground">/ {q.max_marks ?? '?'}</span>
+            </span>
+          </div>
+          {q.question && <p className="text-sm">{q.question}</p>}
+          {q.answer !== undefined && (
+            <p className="max-h-32 overflow-y-auto rounded-lg bg-muted px-3 py-2 text-sm whitespace-pre-wrap">
+              {q.answer || 'No answer found on the sheet.'}
+            </p>
+          )}
+          <p className="text-xs text-muted-foreground">
+            AI: {q.est_marks ?? 'could not decide'}
+            {q.issue && ` · ${q.issue}`}
+          </p>
+        </fieldset>
+      ))}
+      <div className="flex flex-wrap items-baseline justify-between gap-2">
+        <span className="text-lg font-semibold tabular-nums">
+          Total {Math.round(total * 100) / 100} / {Number(analysis.exam_max)}
+        </span>
+        {current !== null && (
+          <span className="text-sm text-muted-foreground">
+            Marks register now: {current === 'AB' ? 'Absent' : Number(current)}
+          </span>
+        )}
+      </div>
+      {over && (
+        <p className="text-sm text-destructive">The total is more than this exam is out of.</p>
+      )}
+      {changes && (
+        <div className="grid gap-1.5">
+          <Label htmlFor="marks-reason">Reason for changing the entered mark</Label>
+          <Input id="marks-reason" maxLength={200} value={reason} onChange={(e) => setReason(e.target.value)} />
+        </div>
+      )}
+      <ErrorAlert error={approve.error} fallback="Could not save the marks." />
+      {approve.isSuccess && <SuccessAlert>Marks saved.</SuccessAlert>}
+      <Button
+        className="w-fit"
+        disabled={!filled || over || approve.isPending || (changes && reason.trim().length < 5)}
+        onClick={() => approve.mutate()}
+      >
+        {approve.isPending && <Loader2 className="animate-spin" aria-hidden />}
+        Approve and save marks
+      </Button>
+    </div>
   )
 }
 

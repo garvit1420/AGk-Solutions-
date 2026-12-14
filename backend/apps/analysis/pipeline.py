@@ -4,8 +4,9 @@ Stages: render, extract_questions, extract_answers, evaluate, aggregate. Each
 writes a ``StudyAnalysisStep`` row. Before every model call the run checks for
 cancellation, its time limit and its call limit.
 
-Privacy: prompts carry the subject name and the documents, never the student's
-name, roll number or department. Nothing here writes marks or results.
+Privacy: prompts carry the subject name, the documents and what the teacher typed,
+never the student's name, roll number or department. Nothing here writes marks or
+results.
 """
 
 import json
@@ -201,15 +202,19 @@ def _merge(questions, evaluations):
         if evaluation is None:
             rows.append(
                 {"no": q.no, "topic": q.topic, "max_marks": q.max_marks, "est_marks": None,
-                 "verdict": "unanswered", "issue": "This question could not be assessed.", "fix": ""}
+                 "verdict": "unanswered", "issue": "This question could not be assessed.", "fix": "",
+                 "unsure": True}
             )
             continue
         estimate = evaluation.est_marks
         if estimate is not None and q.max_marks is not None:
             estimate = min(estimate, q.max_marks)
+        if estimate is None and evaluation.verdict == "unanswered":
+            estimate = 0
         rows.append(
             {"no": q.no, "topic": q.topic, "max_marks": q.max_marks, "est_marks": estimate,
-             "verdict": evaluation.verdict, "issue": evaluation.issue, "fix": evaluation.fix}
+             "verdict": evaluation.verdict, "issue": evaluation.issue, "fix": evaluation.fix,
+             "unsure": evaluation.unsure or estimate is None}
         )
     return rows
 
@@ -241,11 +246,20 @@ def _execute(run):
                  "answered": bool(answer and answer.answered),
                  "answer": answer.answer_text if answer else ""}
             )
+        batch = analysis.batch
         evaluations = run.ask(
-            "evaluate.j2", EvaluationOut, items=json.dumps(items, ensure_ascii=False)
+            "evaluate.j2", EvaluationOut, items=json.dumps(items, ensure_ascii=False),
+            syllabus=batch.syllabus if batch else "",
+            instructions=batch.instructions if batch else "",
         ).questions
         rows = _merge(questions, evaluations)
         detail["evaluated"] = len(rows)
+
+    # What was read, so the teacher can check each mark against it.
+    read = [{**row, "question": item["question"], "answer": item["answer"]} for row, item in zip(rows, items)]
+    if batch and batch.kind == AnalysisBatch.Kind.MARKING:
+        # Marks only: no advice is written, so that call is not made.
+        return {"questions": read, "improvement_areas": []}
 
     with run.step("aggregate") as detail:
         past = list(
@@ -266,7 +280,8 @@ def _execute(run):
         limitations = [x for x in aggregate.limitations if x != ESTIMATE_NOTICE]
         result = {
             "summary": aggregate.summary,
-            "questions": rows,
+            # The rows above leave the answers out, to keep the last prompt small.
+            "questions": read,
             "went_well": [p.model_dump() for p in aggregate.went_well],
             "gaps": [g.model_dump() for g in aggregate.gaps],
             "topics": [t.model_dump() for t in aggregate.topics],

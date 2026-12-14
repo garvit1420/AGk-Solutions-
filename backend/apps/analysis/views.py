@@ -1,17 +1,21 @@
 """Study analysis endpoints.
 
 A teacher uploads one question paper and a sheet per student for a paper they
-mark, reviews what the model made of it and releases it. Students only read
-their own released feedback; they upload nothing.
+mark, reviews what the model made of it, approves the marks and releases the
+feedback. Students only read their own released feedback; they upload nothing.
 """
 
 import re
 from collections import defaultdict
+from decimal import Decimal
 from pathlib import Path
 
 from django.db import transaction
+from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
+from django.utils.decorators import method_decorator
+from django.views.decorators.clickjacking import xframe_options_sameorigin
 from rest_framework import serializers
 from rest_framework.exceptions import APIException, PermissionDenied, ValidationError
 from rest_framework.parsers import MultiPartParser
@@ -19,9 +23,11 @@ from rest_framework.response import Response
 from rest_framework.views import APIView
 
 from apps.accounts.permissions import IsStudent, IsTeacher, can_mark_paper
+from apps.audit.models import AuditLog
 from apps.core.settings_registry import load_settings
 from apps.core.tenancy import school_of
-from apps.exams.models import Exam
+from apps.exams.models import Exam, MarkEntry
+from apps.exams.services import marks as marks_service
 from apps.exams.services.marks import eligible_enrolments
 
 from . import files, pipeline, release, runner
@@ -30,6 +36,7 @@ from .models import AnalysisBatch, StudentWeakness, StudyAnalysis, StudyUpload
 from .serializers import StepSerializer, WeaknessSerializer
 
 Status = StudyAnalysis.Status
+MAX_SYLLABUS, MAX_INSTRUCTIONS = 4000, 2000
 
 
 class Unavailable(APIException):
@@ -87,6 +94,7 @@ def _item(analysis, rolls):
         "status": analysis.status,
         "step": analysis.step,
         "error": analysis.error,
+        "marks_approved": analysis.marks_approved,
     }
 
 
@@ -117,6 +125,44 @@ def _sheet_rolls(request, sheets):
     return [int(value) if re.fullmatch(r"\d{1,9}", value.strip()) else None for value in raw]
 
 
+def _last_brief(teacher, paper):
+    """What this teacher told the model last time for this subject, to start from."""
+    batch = (
+        AnalysisBatch.objects.filter(
+            teacher=teacher, paper__subject=paper.subject_id, kind=AnalysisBatch.Kind.MARKING
+        )
+        .exclude(syllabus="", instructions="")
+        .order_by("-created_at", "-id")
+        .first()
+    )
+    return {
+        "syllabus": batch.syllabus if batch else "",
+        "instructions": batch.instructions if batch else "",
+    }
+
+
+def _brief(request):
+    brief = {}
+    for field, limit in (("syllabus", MAX_SYLLABUS), ("instructions", MAX_INSTRUCTIONS)):
+        text = str(request.data.get(field, "")).replace("\r\n", "\n").strip()
+        if len(text) > limit:
+            raise ValidationError({field: [f"Keep this under {limit} characters."]})
+        brief[field] = text
+    return brief
+
+
+def _kind(value):
+    if not value:
+        return AnalysisBatch.Kind.FEEDBACK
+    if value not in AnalysisBatch.Kind.values:
+        raise ValidationError({"kind": ["Must be feedback or marking."]})
+    return value
+
+
+def _is_marking(analysis):
+    return analysis.batch is not None and analysis.batch.kind == AnalysisBatch.Kind.MARKING
+
+
 class PaperBatchView(APIView):
     permission_classes = [IsTeacher]
     parser_classes = [MultiPartParser]
@@ -133,10 +179,14 @@ class PaperBatchView(APIView):
         ]
         return Response(
             {
-                "results": [_batch_row(b) for b in paper.analysis_batches.all()[:50]],
+                "results": [
+                    _batch_row(b)
+                    for b in paper.analysis_batches.filter(kind=_kind(request.query_params.get("kind")))[:50]
+                ],
                 "unavailable": providers.unavailable_reason(config),
                 "roster": roster,
                 "max_file_mb": config["analysis.max_file_mb"],
+                "last": _last_brief(request.teacher, paper),
             }
         )
 
@@ -159,6 +209,8 @@ class PaperBatchView(APIView):
         if not sheets:
             raise ValidationError({"answer_sheets": ["Attach at least one answer sheet."]})
 
+        kind = _kind(request.data.get("kind"))
+        brief = _brief(request) if kind == AnalysisBatch.Kind.MARKING else {}
         roster = {e.roll_number: e.student for e in eligible_enrolments(paper)}
         rolls = _sheet_rolls(request, sheets)
         errors, checked, seen = [], [], set()
@@ -194,11 +246,13 @@ class PaperBatchView(APIView):
             # Serialise this teacher's uploads so two cannot both pass the cap.
             type(request.teacher).objects.select_for_update().get(pk=request.teacher.pk)
             start = timezone.localtime().replace(hour=0, minute=0, second=0, microsecond=0)
-            today = AnalysisBatch.objects.filter(teacher=request.teacher, created_at__gte=start).count()
+            today = AnalysisBatch.objects.filter(
+                teacher=request.teacher, created_at__gte=start, kind=kind
+            ).count()
             if today >= config["analysis.daily_cap_per_teacher"]:
                 raise DailyCapReached
             batch = AnalysisBatch.objects.create(
-                school=school, paper=paper, teacher=request.teacher, total=len(checked)
+                school=school, paper=paper, teacher=request.teacher, total=len(checked), kind=kind, **brief
             )
             StudyUpload.objects.create(
                 school=school, batch=batch, kind=StudyUpload.Kind.QUESTION_PAPER,
@@ -262,7 +316,21 @@ class BatchReleaseView(APIView):
         return Response({"released": count})
 
 
+def _sheet(analysis):
+    return analysis.uploads.filter(kind=StudyUpload.Kind.ANSWER_SHEET).exclude(stored_path="").first()
+
+
+def _current_mark(analysis):
+    mark = MarkEntry.objects.filter(
+        exam=analysis.paper_id, enrolment__student=analysis.student_id
+    ).first()
+    if mark is None:
+        return None
+    return "AB" if mark.is_absent else str(mark.marks_obtained)
+
+
 def _review_payload(analysis):
+    sheet = _sheet(analysis)
     return {
         **_item(analysis, _roll_numbers(analysis.paper)),
         "batch_id": analysis.batch_id,
@@ -271,6 +339,10 @@ def _review_payload(analysis):
         "released_at": analysis.released_at,
         "result_json": analysis.result_json,
         "steps": StepSerializer(analysis.steps.all(), many=True).data,
+        "exam_name": analysis.paper.component.name,
+        "exam_max": str(analysis.paper.component.max_marks),
+        "current_mark": _current_mark(analysis),
+        "sheet_mime": sheet.mime if sheet else None,
     }
 
 
@@ -295,7 +367,7 @@ class AnalysisReviewView(APIView):
 
     def patch(self, request, pk):
         analysis = _analysis(request, pk)
-        if analysis.status != Status.DONE:
+        if analysis.status != Status.DONE or _is_marking(analysis):
             return Response({"detail": "Only finished, unreleased feedback can be edited."}, status=409)
         serializer = ReviewSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
@@ -309,6 +381,101 @@ class AnalysisReviewView(APIView):
             analysis.teacher_note = data["teacher_note"]
         analysis.save(update_fields=["result_json", "edited", "teacher_note", "updated_at"])
         return Response(_review_payload(analysis))
+
+
+@method_decorator(xframe_options_sameorigin, name="dispatch")
+class AnalysisSheetView(APIView):
+    """The student's scanned sheet, for the teacher checking it."""
+
+    permission_classes = [IsTeacher]
+
+    def get(self, request, pk):
+        sheet = _sheet(_analysis(request, pk))
+        if sheet is None:
+            return Response({"detail": "The scanned sheet is no longer stored."}, status=404)
+        response = HttpResponse(files.read(sheet), content_type=sheet.mime)
+        response["Content-Disposition"] = "inline"
+        response["Cache-Control"] = "private, no-store"
+        return response
+
+
+class ApproveMarksSerializer(serializers.Serializer):
+    # One per question, in the order the analysis lists them.
+    marks = serializers.ListField(child=serializers.CharField(max_length=10), min_length=1, max_length=100)
+    reason = serializers.CharField(max_length=200, required=False, allow_blank=True)
+
+
+class AnalysisMarksView(APIView):
+    """The teacher's marks for each question; their total goes into the register.
+
+    The model only suggests. What is saved is what the teacher sends, through the
+    same rules as marks typed by hand.
+    """
+
+    permission_classes = [IsTeacher]
+
+    def post(self, request, pk):
+        analysis = _analysis(request, pk)
+        if analysis.status != Status.DONE or not _is_marking(analysis):
+            return Response({"detail": "Only a checked copy can have its marks approved."}, status=409)
+        serializer = ApproveMarksSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        data = serializer.validated_data
+        questions = analysis.result_json["questions"]
+        if len(data["marks"]) != len(questions):
+            raise ValidationError({"detail": f"Give marks for all {len(questions)} questions."})
+
+        exam_max = analysis.paper.component.max_marks
+        awarded = []
+        for question, value in zip(questions, data["marks"]):
+            limit = exam_max if question["max_marks"] is None else Decimal(str(question["max_marks"]))
+            try:
+                awarded.append(marks_service.parse_marks(value, limit))
+            except ValueError as exc:
+                raise ValidationError({"detail": f"Question {question['no']}: {exc}"}) from None
+        total = sum(awarded)
+        if total > exam_max:
+            raise ValidationError(
+                {"detail": f"The questions add to {total.normalize():f}, but this exam is out of {exam_max.normalize():f}."}
+            )
+
+        row = {"student_id": analysis.student_id, "marks": str(total)}
+        try:
+            with transaction.atomic():
+                marks_service.upsert_marks(request.user, analysis.paper, [row], data.get("reason"))
+                analysis.result_json = {
+                    **analysis.result_json,
+                    "questions": [{**q, "awarded": float(a)} for q, a in zip(questions, awarded)],
+                }
+                analysis.marks_approved = total
+                analysis.marks_approved_at = timezone.now()
+                analysis.save(
+                    update_fields=["result_json", "marks_approved", "marks_approved_at", "updated_at"]
+                )
+                _audit_approval(request.user, analysis, questions, total)
+        except marks_service.MarksInvalid as exc:
+            raise ValidationError({"detail": exc.errors[0]["message"]}) from None
+        except marks_service.MarksLocked as exc:
+            return Response({"detail": str(exc)}, status=409)
+        return Response(_review_payload(analysis))
+
+
+def _audit_approval(user, analysis, questions, total):
+    """How far the teacher's total is from what the model suggested."""
+    suggested = [q["est_marks"] for q in questions]
+    ai = "not complete" if None in suggested else f"{sum(suggested):g}"
+    AuditLog.objects.create(
+        school_id=analysis.school_id,
+        actor=user,
+        action=AuditLog.Action.MARKS_APPROVED,
+        summary=(
+            f"{analysis.student.full_name}, {analysis.subject.name} {analysis.paper.component.name}: "
+            f"AI suggested {ai}, teacher approved {total.normalize():f}"
+        )[:300],
+        target_model="analysis.StudyAnalysis",
+        target_id=str(analysis.pk),
+        after={"student_id": analysis.student_id, "marks": str(total)},
+    )
 
 
 class AnalysisReleaseView(APIView):
@@ -332,7 +499,7 @@ class PaperSummaryView(APIView):
         latest = {}  # a re-run replaces the student's earlier reading
         for analysis in StudyAnalysis.objects.filter(
             paper=paper, status__in=[Status.DONE, Status.RELEASED]
-        ).order_by("created_at", "id"):
+        ).exclude(batch__kind=AnalysisBatch.Kind.MARKING).order_by("created_at", "id"):
             latest[analysis.student_id] = analysis
         students = defaultdict(set)
         names = {}

@@ -148,6 +148,8 @@ urlpatterns = [
     path("analysis-batches/<int:pk>/cancel/", analysis_views.BatchCancelView.as_view(), name="batch-cancel"),
     path("analyses/<int:pk>/", analysis_views.AnalysisReviewView.as_view(), name="analysis-review"),
     path("analyses/<int:pk>/release/", analysis_views.AnalysisReleaseView.as_view(), name="analysis-release"),
+    path("analyses/<int:pk>/sheet/", analysis_views.AnalysisSheetView.as_view(), name="analysis-sheet"),
+    path("analyses/<int:pk>/marks/", analysis_views.AnalysisMarksView.as_view(), name="analysis-marks"),
     path("me/weaknesses/", analysis_views.WeaknessListView.as_view(), name="weaknesses"),
     # Discrepancy engine
     path("validation/rules/", validation_api.RuleListView.as_view(), name="validation-rules"),

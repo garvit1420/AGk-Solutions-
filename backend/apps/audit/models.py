@@ -41,6 +41,7 @@ class AuditLog(TenantModel):
         PAYMENT_ORDER = "payment_order", "Payment Order"
         QUERY_CHANGED = "query_changed", "Student Query Changed"
         MARKSHEET_ISSUED = "marksheet_issued", "Marksheet Issued"
+        MARKS_APPROVED = "marks_approved", "AI Marks Approved"
 
     actor = models.ForeignKey(
         "accounts.User",
