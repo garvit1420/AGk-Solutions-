@@ -15,7 +15,6 @@ from apps.ingestion.sheets import SheetError
 from apps.ingestion.validators import validate_spreadsheet
 
 from . import guardians, importer
-from .visibility import is_teacher, teacher_section_ids
 
 from .models import AcademicYear, ClassLevel, Enrolment, Section, Student
 from .serializers import (
@@ -57,6 +56,11 @@ class SectionViewSet(ConfigurableResourceViewSet):
         class_level = self.request.query_params.get("class_level")
         if class_level:
             queryset = queryset.filter(class_level_id=class_level)
+        term = self.request.query_params.get("term", "")
+        if term.isdigit():
+            # Only the sections that sit exams in the term being looked at.
+            sitting = Section.objects.filter(exams__component__term_id=term).values("pk")
+            queryset = queryset.filter(pk__in=sitting)
         return queryset
 
 
@@ -74,7 +78,6 @@ class StudentViewSet(ConfigurableResourceViewSet):
         """The sections this user may look at, with how many students each has.
 
         The Students page shows one class at a time, so this is its list of tabs.
-        A teacher gets only the sections they are in charge of or teach in.
         """
         school = school_of(request)
         sections = (
@@ -91,13 +94,13 @@ class StudentViewSet(ConfigurableResourceViewSet):
             )
             .order_by("class_level__number", "name")
         )
-        if is_teacher(request.user):
-            sections = sections.filter(pk__in=teacher_section_ids(school, request.user))
         return Response(
             [
                 {
                     "id": s.pk,
                     "label": str(s),
+                    "semester": s.class_level.number,
+                    "branch": s.name,
                     "students": s.student_total,
                     "mine": s.class_teacher_id == request.user.pk,
                 }
@@ -121,6 +124,19 @@ class StudentViewSet(ConfigurableResourceViewSet):
         if section.isdigit():
             queryset = queryset.filter(section=int(section)).order_by("roll_number", "first_name")
 
+        # One semester, one branch (the section's name), or both.
+        semester = self.request.query_params.get("semester", "")
+        branch = self.request.query_params.get("branch", "")
+        if (semester.isdigit() or branch) and not section.isdigit():
+            sections = Section.objects.filter(school=school_of(self.request))
+            if semester.isdigit():
+                sections = sections.filter(class_level__number=int(semester))
+            if branch:
+                sections = sections.filter(name=branch)
+            queryset = queryset.filter(section__in=sections.values("pk")).order_by(
+                "section", "roll_number", "first_name"
+            )
+
         # The ORM binds the term as a parameter, so it can never become SQL.
         term = self.request.query_params.get("search", "").strip()
         if term:
@@ -134,13 +150,6 @@ class StudentViewSet(ConfigurableResourceViewSet):
         if active in ("true", "false"):
             queryset = queryset.filter(is_active=active == "true")
 
-        if is_teacher(self.request.user):
-            # One filter() call, so both conditions hold for the same enrolment.
-            queryset = queryset.filter(
-                enrolments__section_id__in=teacher_section_ids(school_of(self.request), self.request.user),
-                enrolments__academic_year__is_current=True,
-                enrolments__status=Enrolment.Status.ACTIVE,
-            ).distinct()
         return queryset
 
 
@@ -154,10 +163,6 @@ class EnrolmentViewSet(ConfigurableResourceViewSet):
             value = self.request.query_params.get(param)
             if value:
                 queryset = queryset.filter(**{field: value})
-        if is_teacher(self.request.user):
-            queryset = queryset.filter(
-                section_id__in=teacher_section_ids(school_of(self.request), self.request.user)
-            )
         return queryset
 
 
@@ -214,15 +219,6 @@ class StudentUploadView(APIView):
             status=400 if result.errors else 200,
         )
 
-class ParentLoginSummaryView(APIView):
-    """How many students already have a parent login, and how many are waiting."""
-
-    permission_classes = [CanConfigureSchool]
-
-    def get(self, request):
-        return Response(guardians.summary(school_of(request)))
-
-
 class StudentLoginSummaryView(APIView):
     """How many students already have their own login, and how many are waiting."""
 
@@ -263,28 +259,3 @@ class StudentLoginCreateView(APIView):
                 **guardians.student_summary(school),
             }
         )
-
-
-class ParentLoginCreateView(APIView):
-    """Creates parent logins for students that have a guardian phone but no login.
-
-    The temporary passwords are in this response and nowhere else: they are stored
-    only as hashes, so the caller must save or print them now.
-    """
-
-    permission_classes = [CanConfigureSchool]
-    throttle_scope = "uploads"
-
-    def post(self, request):
-        school = school_of(request)
-        logins = guardians.create_parent_logins(school)
-        if logins:
-            AuditLog.objects.create(
-                school=school,
-                actor=request.user,
-                action=AuditLog.Action.PARENT_LOGINS_CREATED,
-                summary=f"Created or extended {len(logins)} parent logins",
-                target_model="accounts.User",
-                after={"logins": len(logins), "new": sum(1 for x in logins if x["is_new"])},
-            )
-        return Response({"created": len(logins), "logins": logins, **guardians.summary(school)})

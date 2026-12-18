@@ -54,7 +54,7 @@ class SchoolOfTests(TestCase):
         cls.other = School.objects.create(name="Beta School", code="beta")
         cls.user = User.objects.create_staff_user(
             school=cls.school,
-            role=Role.CLASS_TEACHER,
+            role=Role.TEACHER,
             short_username="ct",
             password="alpha-pass-12345",
         )
@@ -88,7 +88,7 @@ class UserModelTests(TestCase):
         school = School.objects.create(name="Alpha School", code="alpha")
         password = "alpha-pass-12345"
         user = User.objects.create_staff_user(
-            school=school, role=Role.CLASS_TEACHER, short_username="ct", password=password
+            school=school, role=Role.TEACHER, short_username="ct", password=password
         )
         self.assertNotIn(password, user.password)
         self.assertTrue(user.password.startswith("argon2"))
@@ -97,10 +97,10 @@ class UserModelTests(TestCase):
         school_a = School.objects.create(name="Alpha School", code="alpha")
         school_b = School.objects.create(name="Beta School", code="beta")
         a = User.objects.create_staff_user(
-            school=school_a, role=Role.SUBJECT_TEACHER, short_username="rkumar", password="x-12345678"
+            school=school_a, role=Role.TEACHER, short_username="rkumar", password="x-12345678"
         )
         b = User.objects.create_staff_user(
-            school=school_b, role=Role.SUBJECT_TEACHER, short_username="rkumar", password="x-12345678"
+            school=school_b, role=Role.TEACHER, short_username="rkumar", password="x-12345678"
         )
         self.assertEqual(a.username, "alpha.rkumar")
         self.assertEqual(b.username, "beta.rkumar")

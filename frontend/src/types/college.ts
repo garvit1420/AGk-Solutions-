@@ -10,6 +10,7 @@ export interface Paper {
   section: string
   max_marks: string
   exam_date: string | null
+  ai_analysis: boolean
   locked: boolean
   students?: number
   marked?: number
@@ -133,7 +134,16 @@ export interface AnalysisResult {
     verdict: 'correct' | 'partial' | 'incorrect' | 'unanswered'
     issue: string
     fix: string
+    // The next four are missing from analyses made before marks were checked.
+    question?: string
+    answer?: string
+    unsure?: boolean
+    /** The teacher's marks, once approved. */
+    awarded?: number
   }[]
+  // Missing from analyses made before this was asked for.
+  went_well?: { topic: string; detail: string }[]
+  gaps?: { topic: string; missing: string }[]
   topics: { name: string; strength: 'strong' | 'ok' | 'weak'; evidence: string[] }[]
   improvement_areas: {
     topic: string
@@ -170,6 +180,7 @@ export interface BatchItem {
   status: AnalysisStatus
   step: string
   error: string
+  marks_approved: string | null
 }
 
 export interface BatchDetail extends BatchRow {
@@ -183,6 +194,23 @@ export interface AnalysisReview extends BatchItem {
   edited: boolean
   released_at: string | null
   result_json: AnalysisResult | null
+  exam_name: string
+  exam_max: string
+  /** What the marks register holds now, "AB", or null. */
+  current_mark: string | null
+  /** Null once the scanned sheet is no longer stored. */
+  sheet_mime: string | null
+  uploads: {
+    kind: 'question_paper' | 'answer_sheet'
+    name: string
+    /** Null once the file is no longer stored. */
+    mime: string | null
+    text: string
+    /** The teacher saw, and may have corrected, the text before sending it. */
+    reviewed: boolean
+  }[]
+  syllabus: string
+  instructions: string
 }
 
 export interface FeedbackRow {

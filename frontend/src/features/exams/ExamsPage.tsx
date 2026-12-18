@@ -8,7 +8,7 @@ import { Card, CardContent } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { useCurrentUser } from '@/features/auth/currentUser'
-import { useSections, useStudentClasses } from '@/features/school/queries'
+import { useSections, } from '@/features/school/queries'
 import { useTerm } from '@/features/term/termContext'
 import { apiFetch } from '@/lib/api'
 import type { ExamRow } from '@/types/api'
@@ -29,29 +29,13 @@ export function ExamsPage() {
   const user = useCurrentUser()
   const { termId, term } = useTerm()
   const sections = useSections()
-  // Teachers open their own papers first; the rest of the school is one tick away.
-  const isTeacher = user.role === 'subject_teacher' || user.role === 'class_teacher'
-  const classes = useStudentClasses()
-  const [picked, setPicked] = useState('')
-  const ownSections = new Set(user.class_sections.map((s) => s.id))
-  // Teachers may only pick classes they teach or run; the office sees every section.
-  const teacherClasses = [...(classes.data ?? [])].sort((a, b) => Number(b.mine) - Number(a.mine))
-  const orderedSections = [...(sections.data?.results ?? [])]
-  const section = isTeacher ? picked || String(teacherClasses[0]?.id ?? '') : picked
-  const ready = !isTeacher || classes.isSuccess
-  // In a class they only teach a subject in, a teacher sees just their own papers (the ones to fill).
-  const inOwnClass = teacherClasses.find((c) => String(c.id) === section)?.mine ?? false
-  const forcedMine = isTeacher && !inOwnClass
-  const mine = forcedMine
+  const [section, setSection] = useState('')
+  const orderedSections = sections.data?.results ?? []
 
   const exams = useQuery({
-    queryKey: ['exams', termId, section, mine],
-    enabled: ready,
+    queryKey: ['exams', termId, section],
     queryFn: ({ signal }) =>
-      apiFetch<{ results: ExamRow[] }>('/exams/', {
-        signal,
-        query: { term: termId, section, mine: mine ? '1' : '' },
-      }),
+      apiFetch<{ results: ExamRow[] }>('/exams/', { signal, query: { term: termId, section } }),
   })
 
   const rows = exams.data?.results ?? []
@@ -67,25 +51,13 @@ export function ExamsPage() {
         <CardContent className="flex flex-wrap items-end gap-3">
           <label className="grid gap-1 text-sm">
             Section
-            <Select value={section} onChange={(e) => setPicked(e.target.value)}>
-              {isTeacher ? (
-                teacherClasses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.label}
-                    {c.mine ? ' (my section)' : ''}
-                  </option>
-                ))
-              ) : (
-                <>
-                  <option value="">All sections</option>
-                  {orderedSections.map((s) => (
-                    <option key={s.id} value={s.id}>
-                      {s.class_name} - {s.name}
-                      {ownSections.has(s.id) ? ' (my section)' : ''}
-                    </option>
-                  ))}
-                </>
-              )}
+            <Select value={section} onChange={(e) => setSection(e.target.value)}>
+              <option value="">All sections</option>
+              {orderedSections.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.class_name} - {s.name}
+                </option>
+              ))}
             </Select>
           </label>
           <span className="ml-auto text-sm text-muted-foreground">{rows.length} papers</span>
@@ -119,25 +91,7 @@ export function ExamsPage() {
               {exams.data && rows.length === 0 && (
                 <TableRow>
                   <TableCell colSpan={7} className="py-10 text-center text-muted-foreground">
-                    {mine ? (
-                      <>
-                        No papers are assigned to you for this term.{' '}
-                        {user.role !== 'principal' && user.role !== 'admin' && (
-                          <Link to="/my-classes" className="font-medium text-foreground underline">
-                            Choose the sections you teach
-                          </Link>
-                        )}
-                      </>
-                    ) : (
-                      <>
-                        No papers match these filters.{' '}
-                        {(user.role === 'principal' || user.role === 'admin') && (
-                          <Link to="/setup" className="font-medium text-foreground underline">
-                            Create the exam papers
-                          </Link>
-                        )}
-                      </>
-                    )}
+                    No papers match these filters.
                   </TableCell>
                 </TableRow>
               )}

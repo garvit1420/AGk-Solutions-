@@ -54,7 +54,7 @@ export function StudioPage() {
   const project = useProject(id)
   const meta = useStudioMeta()
   if (!STUDIO_ROLES.has(user.role ?? '')) {
-    return <Blocked text="The document studio is for the principal, administrators and class coordinators." />
+    return <Blocked text="The document studio is for the principal." />
   }
   if (project.isError || meta.isError) {
     return <Blocked text={<ErrorAlert error={project.error ?? meta.error} fallback="Could not open this project." />} />

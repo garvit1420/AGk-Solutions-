@@ -19,6 +19,8 @@ from apps.reports import class_api, college_api
 from apps.reports import parent_api as reports_parent_api
 from apps.schools import api as schools_api
 from apps.validation import api as validation_api
+from apps.validation import fix_requests
+from apps.audit import api as audit_api
 
 from apps.core.api import SettingsView
 from apps.core.features import gated
@@ -102,8 +104,6 @@ urlpatterns = [
     path("parent/pay/verify/", gated("fees", parent_api.VerifyPaymentView.as_view()), name="parent-pay-verify"),
     path("parent/report-card/term/<int:pk>/", reports_parent_api.ParentTermReportCardView.as_view(), name="parent-term-card"),
     path("parent/report-card/annual/<int:pk>/", reports_parent_api.ParentAnnualReportCardView.as_view(), name="parent-annual-card"),
-    path("parents/summary/", schools_api.ParentLoginSummaryView.as_view(), name="parent-login-summary"),
-    path("parents/create-logins/", schools_api.ParentLoginCreateView.as_view(), name="parent-login-create"),
     path("students-login/summary/", schools_api.StudentLoginSummaryView.as_view(), name="student-login-summary"),
     path("students-login/create/", schools_api.StudentLoginCreateView.as_view(), name="student-login-create"),
     # Exams and marks
@@ -142,12 +142,15 @@ urlpatterns = [
     path("me/feedback/", analysis_views.MyFeedbackListView.as_view(), name="my-feedback"),
     path("me/feedback/<int:pk>/", analysis_views.MyFeedbackDetailView.as_view(), name="my-feedback-detail"),
     path("papers/<int:pk>/analysis-batches/", analysis_views.PaperBatchView.as_view(), name="analysis-batches"),
+    path("papers/<int:pk>/extract-text/", analysis_views.ExtractTextView.as_view(), name="extract-text"),
     path("papers/<int:pk>/analysis-summary/", analysis_views.PaperSummaryView.as_view(), name="analysis-summary"),
     path("analysis-batches/<int:pk>/", analysis_views.BatchDetailView.as_view(), name="analysis-batch"),
     path("analysis-batches/<int:pk>/release/", analysis_views.BatchReleaseView.as_view(), name="batch-release"),
     path("analysis-batches/<int:pk>/cancel/", analysis_views.BatchCancelView.as_view(), name="batch-cancel"),
     path("analyses/<int:pk>/", analysis_views.AnalysisReviewView.as_view(), name="analysis-review"),
     path("analyses/<int:pk>/release/", analysis_views.AnalysisReleaseView.as_view(), name="analysis-release"),
+    path("analyses/<int:pk>/sheet/", analysis_views.AnalysisSheetView.as_view(), name="analysis-sheet"),
+    path("analyses/<int:pk>/marks/", analysis_views.AnalysisMarksView.as_view(), name="analysis-marks"),
     path("me/weaknesses/", analysis_views.WeaknessListView.as_view(), name="weaknesses"),
     # Discrepancy engine
     path("validation/rules/", validation_api.RuleListView.as_view(), name="validation-rules"),
@@ -155,6 +158,12 @@ urlpatterns = [
     path("validation/summary/", validation_api.ValidationSummaryView.as_view(), name="validation-summary"),
     path("validation/demo-check/", validation_api.DemoCheckView.as_view(), name="validation-demo-check"),
     path("discrepancies/", validation_api.DiscrepancyListView.as_view(), name="discrepancies"),
+    path("discrepancies/<int:pk>/remove-entry/", fix_requests.RemoveWrongEntryView.as_view(), name="discrepancy-remove-entry"),
+    path("audit/", audit_api.AuditLogView.as_view(), name="audit-log"),
+    path("fix-requests/", fix_requests.FixRequestView.as_view(), name="fix-requests"),
+    path("fix-requests/updates/", fix_requests.FixUpdatesView.as_view(), name="fix-request-updates"),
+    path("fix-requests/mine/", fix_requests.MyFixRequestsView.as_view(), name="my-fix-requests"),
+    path("fix-requests/<int:pk>/check/", fix_requests.CheckFixView.as_view(), name="fix-request-check"),
     path("discrepancies/<int:pk>/close/", validation_api.CloseDiscrepancyView.as_view(), name="discrepancy-close"),
     # Results
     path("results/", reports_api.ResultListView.as_view(), name="results"),

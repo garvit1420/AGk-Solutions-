@@ -11,19 +11,42 @@ from .models import GradeScale, Subject, Term
 from .serializers import GradeScaleSerializer, SubjectSerializer
 
 
+def resolve_semester(request):
+    """The semester named by ?semester= (or in the body), or None for all of them."""
+    raw = request.query_params.get("semester")
+    if not raw and isinstance(request.data, dict):
+        raw = request.data.get("semester")
+    if raw in (None, ""):
+        return None
+    if not str(raw).isdigit():
+        raise ValidationError({"semester": "Must be a semester number."})
+    return int(raw)
+
+
+def resolve_department(request):
+    """The branch named by ?department=, or None for all of them."""
+    raw = request.query_params.get("department")
+    if not raw:
+        return None
+    if not raw.isdigit():
+        raise ValidationError({"department": "Must be a branch id."})
+    return int(raw)
+
+
 def resolve_term(request, required=True):
     """The term named by ?term= (or "term" in the body), within the user's school.
 
-    Without one, defaults to the earliest term of the current year that has
-    exams, which is what every screen wants on first load.
+    Any year's term may be asked for. Without one, defaults to the earliest term
+    of the current year that has exams, which is what every screen wants on first
+    load.
     """
     school = school_of(request)
     raw = request.query_params.get("term")
     if not raw and isinstance(request.data, dict):
         raw = request.data.get("term")
-    terms = Term.objects.filter(
-        school=school, exam_scheme__academic_year__is_current=True
-    ).select_related("exam_scheme__academic_year", "exam_scheme__grade_scale")
+    terms = Term.objects.filter(school=school).select_related(
+        "exam_scheme__academic_year", "exam_scheme__grade_scale"
+    )
     if raw:
         try:
             return terms.get(pk=int(raw))
@@ -32,7 +55,8 @@ def resolve_term(request, required=True):
         except Term.DoesNotExist:
             raise NotFound("Term not found.") from None
     term = (
-        terms.annotate(exam_count=Count("components__exams"))
+        terms.filter(exam_scheme__academic_year__is_current=True)
+        .annotate(exam_count=Count("components__exams"))
         .filter(exam_count__gt=0)
         .order_by("exam_scheme__name", "sequence")
         .first()
@@ -47,12 +71,10 @@ class TermListView(APIView):
 
     def get(self, request):
         terms = (
-            Term.objects.filter(
-                school=school_of(request), exam_scheme__academic_year__is_current=True
-            )
+            Term.objects.filter(school=school_of(request))
             .select_related("exam_scheme")
             .annotate(exam_count=Count("components__exams"))
-            .order_by("exam_scheme__name", "sequence")
+            .order_by("exam_scheme__academic_year__start_date", "sequence")
         )
         default = resolve_term(request, required=False)
         return Response(

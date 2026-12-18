@@ -22,12 +22,11 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useCurrentUser } from '@/features/auth/currentUser'
 import { BuildToday, STUDIO_ROLES } from '@/features/documents/home/BuildToday'
 import { PaymentFeed } from '@/features/fees/PaymentFeed'
-import { useStudentClasses } from '@/features/school/queries'
 import { useTerm } from '@/features/term/termContext'
 import { apiFetch } from '@/lib/api'
 import { formatDateTime, formatRupees } from '@/lib/format'
 import { cn } from '@/lib/utils'
-import type { DashboardData, TeachingOverview } from '@/types/api'
+import type { DashboardData } from '@/types/api'
 
 // Reserved status colours: always shown with an icon and a text label.
 const STATUS = {
@@ -36,9 +35,6 @@ const STATUS = {
   critical: 'var(--status-bad)',
   neutral: 'var(--status-neutral)',
 }
-
-// Same roles the server allows to read fee payments.
-const FEE_ROLES = new Set(['principal', 'admin', 'accountant'])
 
 function greeting() {
   const hour = new Date().getHours()
@@ -53,8 +49,7 @@ export function DashboardPage() {
     queryFn: ({ signal }) => apiFetch<DashboardData>('/dashboard/', { signal, query: { term: termId } }),
   })
   const d = dashboard.data
-  // Fee money is for the office; a class teacher does not see it.
-  const showFees = user.features.fees && FEE_ROLES.has(user.role)
+  const showFees = user.features.fees
   const firstName = user.full_name.split(' ')[0] || user.username
 
   const studio = STUDIO_ROLES.has(user.role)
@@ -88,7 +83,6 @@ export function DashboardPage() {
         </div>
       ) : (
         <>
-          {(user.role === 'class_teacher' || user.role === 'subject_teacher') && <MyClassesCard />}
           <div className={cn('grid gap-4 sm:grid-cols-2', showFees ? 'xl:grid-cols-4' : 'xl:grid-cols-3')}>
             <Kpi
               icon={Users}
@@ -275,7 +269,8 @@ type StepState = 'done' | 'active' | 'todo'
 
 function Pipeline({ d }: { d: DashboardData }) {
   const user = useCurrentUser()
-  const feesDone = (d.eligibility?.computed ?? 0) > 0
+  const computed = d.eligibility?.computed ?? 0
+  const feesDone = computed > 0 && computed >= d.students
   const uploadDone = d.exams.total > 0 && d.exams.uploaded === d.exams.total
   const checkDone = Boolean(d.validation.last_run) && d.validation.open_blockers === 0
   const published = d.results.published > 0
@@ -283,7 +278,12 @@ function Pipeline({ d }: { d: DashboardData }) {
   const allSteps: { label: string; detail: string; to: string; icon: LucideIcon; done: boolean }[] = [
     {
       label: 'Fees & eligibility',
-      detail: feesDone && d.eligibility ? `${d.eligibility.blocked} blocked · ${d.eligibility.overridden} overridden` : 'Not computed',
+      detail:
+        feesDone && d.eligibility
+          ? `${d.eligibility.blocked} blocked · ${d.eligibility.overridden} overridden`
+          : computed
+            ? `Computed for ${computed} of ${d.students} students`
+            : 'Not computed',
       to: '/fees',
       icon: IndianRupee,
       done: feesDone,
@@ -309,7 +309,9 @@ function Pipeline({ d }: { d: DashboardData }) {
       detail: published
         ? `${d.results.published} published`
         : d.results.draft
-          ? `${d.results.draft} drafts ready`
+          ? d.results.incomplete
+            ? `${d.results.incomplete} of ${d.results.draft} drafts incomplete`
+            : `${d.results.draft} drafts ready`
           : 'Not computed',
       to: '/results',
       icon: Award,
@@ -318,7 +320,7 @@ function Pipeline({ d }: { d: DashboardData }) {
   ]
   // The fee step is for the office; teachers see the marks-to-results steps only.
   const steps = allSteps.filter(
-    (step) => step.to !== '/fees' || (user.features.fees && FEE_ROLES.has(user.role)),
+    (step) => step.to !== '/fees' || user.features.fees,
   )
   const firstOpen = steps.findIndex((s) => !s.done)
 
@@ -368,50 +370,5 @@ function Pipeline({ d }: { d: DashboardData }) {
         </ol>
       </CardContent>
     </Card>
-  )
-}
-
-/** A teacher's own classes: the one they run, and where they teach which subject. */
-function MyClassesCard() {
-  const classes = useStudentClasses()
-  const teaching = useQuery({
-    queryKey: ['teaching'],
-    queryFn: ({ signal }) => apiFetch<TeachingOverview>('/teaching/', { signal }),
-  })
-  if (!classes.data) return <Skeleton className="h-56 rounded-xl" />
-
-  const subjectsBySection = new Map(
-    (teaching.data?.sections ?? []).map((section) => [
-      section.id,
-      section.subjects.filter((subject) => subject.mine).map((subject) => subject.name),
-    ]),
-  )
-  const own = classes.data.filter((c) => c.mine)
-  const taught = classes.data.filter((c) => !c.mine && (subjectsBySection.get(c.id) ?? []).length > 0)
-  const students = [...own, ...taught].reduce((sum, c) => sum + c.students, 0)
-
-  return (
-    <Card>
-      <CardHeader>
-        <CardTitle>My sections</CardTitle>
-        <CardDescription>The sections you coordinate and the ones you teach in.</CardDescription>
-      </CardHeader>
-      <CardContent className="grid gap-5">
-        <div className="grid gap-3 sm:grid-cols-3">
-          <Figure value={students.toLocaleString('en-IN')} label="Total students" />
-          <Figure value={String(own.length + taught.length)} label="Sections in all" />
-          <Figure value={String(taught.length)} label="Sections I teach in" />
-        </div>
-      </CardContent>
-    </Card>
-  )
-}
-
-function Figure({ value, label }: { value: string; label: string }) {
-  return (
-    <div className="rounded-lg bg-muted/50 px-4 py-3">
-      <div className="text-2xl font-semibold tracking-tight">{value}</div>
-      <div className="text-sm text-muted-foreground">{label}</div>
-    </div>
   )
 }

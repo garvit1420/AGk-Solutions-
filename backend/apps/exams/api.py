@@ -7,7 +7,8 @@ from rest_framework.exceptions import PermissionDenied
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.academics.api import resolve_term
+from apps.academics.api import resolve_department, resolve_semester, resolve_term
+from apps.academics.teaching import branch_section_ids
 from apps.academics.models import TeacherAssignment
 from apps.accounts.constants import Role
 from apps.api.permissions import IsSchoolStaff
@@ -15,7 +16,6 @@ from apps.core.tenancy import school_of
 from apps.ingestion.sheets import SheetError
 from apps.ingestion.validators import validate_spreadsheet
 from apps.schools.models import Enrolment
-from apps.schools.visibility import is_teacher, own_class_only
 
 from . import services
 from .models import Exam, ExamAttendance, MarkEntry
@@ -55,12 +55,6 @@ def _require_edit(request, exam):
         raise PermissionDenied("You are not assigned to this subject and section.")
 
 
-def _require_read(request, exam):
-    """Teachers may only open their own papers; the office may open any."""
-    if is_teacher(request.user):
-        _require_edit(request, exam)
-
-
 class ExamListView(APIView):
     """Exams of a term with upload progress, optionally only the user's own."""
 
@@ -89,15 +83,7 @@ class ExamListView(APIView):
         }
         if request.query_params.get("mine") == "1":
             mine = {k for k, teacher in assignments.items() if teacher.id == request.user.id}
-            is_class_teacher = request.user.role == Role.CLASS_TEACHER
-            # A class teacher's own papers are the subjects they teach plus every paper of
-            # the section they are in charge of.
-            exams = [
-                e
-                for e in exams
-                if (e.section_id, e.subject_id) in mine
-                or (is_class_teacher and e.section.class_teacher_id == request.user.id)
-            ]
+            exams = [e for e in exams if (e.section_id, e.subject_id) in mine]
 
         enrolled = dict(
             Enrolment.objects.filter(
@@ -113,18 +99,14 @@ class ExamListView(APIView):
         exams = list(exams)
         counts = exam_counts([e.id for e in exams])
         user = request.user
-        is_school_admin = user.role in (Role.ADMIN, Role.PRINCIPAL)
+        is_principal = user.role == Role.PRINCIPAL
 
         results = []
         for exam in exams:
             teacher = assignments.get((exam.section_id, exam.subject_id))
             # Same rule as services.can_edit_exam, computed from data already
             # loaded rather than one query per row.
-            can_edit = (
-                is_school_admin
-                or (user.role == Role.CLASS_TEACHER and exam.section.class_teacher_id == user.id)
-                or (teacher is not None and teacher.id == user.id)
-            )
+            can_edit = is_principal or (teacher is not None and teacher.id == user.id)
             results.append(
                 {
                     "id": exam.id,
@@ -153,7 +135,6 @@ class ExamSheetView(APIView):
 
     def get(self, request, pk):
         exam = _exam_for(request, pk)
-        _require_read(request, exam)
         return Response(
             {
                 "exam": {
@@ -179,7 +160,6 @@ class ExamTemplateView(APIView):
 
     def get(self, request, pk):
         exam = _exam_for(request, pk)
-        _require_read(request, exam)
         filename = slugify(f"{exam.section} {exam.subject.code} {exam.component.name}") or "marks"
         response = HttpResponse(
             services.template_bytes(exam),
@@ -277,9 +257,13 @@ class ExamPendingTeachersView(APIView):
                 "subject", "component", "section__class_level"
             )
         )
-        own = own_class_only(school, request.user)
-        if own is not None:
-            exams = [e for e in exams if e.section_id in own]
+        semester = resolve_semester(request)
+        if semester is not None:
+            exams = [e for e in exams if e.section.class_level.number == semester]
+        department = resolve_department(request)
+        if department is not None:
+            sections = set(branch_section_ids(school, department))
+            exams = [e for e in exams if e.section_id in sections]
         counts = exam_counts([e.id for e in exams])
         teachers = {
             (a.section_id, a.subject_id): a.teacher

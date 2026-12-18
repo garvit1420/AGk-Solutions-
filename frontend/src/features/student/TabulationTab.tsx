@@ -34,9 +34,13 @@ export function TabulationTab() {
     queryKey: ['my-semesters'],
     queryFn: ({ signal }) => apiFetch<{ results: SemesterSummary[] }>('/me/semesters/', { signal }),
   })
+  // Opens on the semester being studied now, not the last published one.
+  const wanted = chosen ?? semesters.data?.results.at(-1)?.semester
   const sheet = useQuery({
-    queryKey: ['my-tabulation', chosen],
-    queryFn: ({ signal }) => apiFetch<Tabulation>('/me/tabulation/', { signal, query: { semester: chosen } }),
+    queryKey: ['my-tabulation', wanted],
+    queryFn: ({ signal }) => apiFetch<Tabulation>('/me/tabulation/', { signal, query: { semester: wanted } }),
+    // Without any semester the request still runs, to report that there is nothing yet.
+    enabled: !semesters.isPending,
   })
 
   const options = useMyQueries().data?.options
@@ -111,9 +115,12 @@ export function TabulationTab() {
                 <TableHeader>
                   <TableRow>
                     <TableHead>Subject</TableHead>
-                    <TableHead className="text-right">Internal</TableHead>
-                    <TableHead className="text-right">External</TableHead>
-                    <TableHead className="text-right">Practical</TableHead>
+                    {t.papers.map((paper) => (
+                      <TableHead key={paper.name} className="text-right">
+                        {paper.name}
+                        <span className="block text-xs font-normal text-muted-foreground">out of {paper.max}</span>
+                      </TableHead>
+                    ))}
                     <TableHead className="text-right">Total</TableHead>
                     <TableHead>Grade</TableHead>
                     <TableHead className="text-right">Grade point</TableHead>
@@ -132,14 +139,23 @@ export function TabulationTab() {
                           {row.attempt > 1 && ` · attempt ${row.attempt}`}
                         </div>
                       </TableCell>
-                      <TableCell className="text-right tabular-nums">{shown(row.internal)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{shown(row.external)}</TableCell>
-                      <TableCell className="text-right tabular-nums">{shown(row.practical)}</TableCell>
+                      {t.papers.map((paper) => (
+                        <TableCell key={paper.name} className="text-right tabular-nums">
+                          {row.papers[paper.name] ?? '—'}
+                        </TableCell>
+                      ))}
                       <TableCell className="text-right tabular-nums">
                         {row.total === null ? '—' : `${row.total} / ${row.max}`}
                       </TableCell>
-                      <TableCell>{row.grade || '—'}</TableCell>
-                      <TableCell className="text-right tabular-nums">{shown(row.grade_point)}</TableCell>
+                      <TableCell>
+                        {row.grade || row.expected_grade || '—'}
+                        {!row.grade && row.expected_grade && (
+                          <span className="block text-xs text-muted-foreground">so far</span>
+                        )}
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">
+                        {shown(row.grade_point ?? row.expected_grade_point)}
+                      </TableCell>
                       <TableCell className="text-right tabular-nums">{row.credits}</TableCell>
                       <TableCell>
                         <StatusBadge status={row.status} />

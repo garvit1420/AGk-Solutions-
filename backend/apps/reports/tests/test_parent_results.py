@@ -1,4 +1,4 @@
-"""What a parent can and cannot see of their child's results."""
+"""What a student can and cannot see of their results in the portal."""
 
 from django.test import override_settings
 
@@ -41,8 +41,8 @@ class ParentResultsTests(APITestCase):
         cls.aarav, cls.aarav_en = child("1", "Aarav", "9876543210")
         cls.kabir, cls.kabir_en = child("2", "Kabir", "9123456780")
 
-        cls.parent = User.objects.create_staff_user(school=s, role=Role.PARENT, short_username="p1", password=PASSWORD)
-        cls.stranger = User.objects.create_staff_user(school=s, role=Role.PARENT, short_username="p2", password=PASSWORD)
+        cls.parent = User.objects.create_staff_user(school=s, role=Role.STUDENT, short_username="p1", password=PASSWORD)
+        cls.stranger = User.objects.create_staff_user(school=s, role=Role.STUDENT, short_username="p2", password=PASSWORD)
         GuardianLink.objects.create(school=s, user=cls.parent, student=cls.aarav)
         GuardianLink.objects.create(school=s, user=cls.stranger, student=cls.kabir)
 
@@ -126,7 +126,7 @@ class ParentResultsTests(APITestCase):
         self.assertEqual(self.client.get(f"/api/results/annual/{self.annual.pk}/report-card/").status_code, 403)
 
     def test_staff_cannot_use_the_parent_endpoint(self):
-        teacher = User.objects.create_staff_user(school=self.school, role=Role.CLASS_TEACHER, short_username="ct", password=PASSWORD)
+        teacher = User.objects.create_staff_user(school=self.school, role=Role.TEACHER, short_username="ct", password=PASSWORD)
         self.client.force_authenticate(teacher)
         self.assertEqual(self.client.get(f"/api/parent/report-card/term/{self.published.pk}/").status_code, 403)
 

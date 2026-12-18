@@ -22,6 +22,8 @@ class AuditLog(TenantModel):
         RESULT_PUBLISHED = "result_published", "Result Published"
         SCHEME_CHANGED = "scheme_changed", "Exam Scheme Changed"
         LOGIN_FAILED = "login_failed", "Failed Login Attempt"
+        LOGGED_IN = "logged_in", "Logged In"
+        FIX_REQUEST = "fix_request", "Fix Request"
         STUDENTS_IMPORTED = "students_imported", "Students Imported"
         PARENT_LOGINS_CREATED = "parent_logins_created", "Parent Logins Created"
         STUDENT_LOGINS_CREATED = "student_logins_created", "Student Logins Created"
@@ -39,6 +41,7 @@ class AuditLog(TenantModel):
         PAYMENT_ORDER = "payment_order", "Payment Order"
         QUERY_CHANGED = "query_changed", "Student Query Changed"
         MARKSHEET_ISSUED = "marksheet_issued", "Marksheet Issued"
+        MARKS_APPROVED = "marks_approved", "AI Marks Approved"
 
     actor = models.ForeignKey(
         "accounts.User",

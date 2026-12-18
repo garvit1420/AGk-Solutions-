@@ -10,7 +10,7 @@ from django.shortcuts import get_object_or_404
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from apps.api.permissions import IsParent
+from apps.api.permissions import IsPortalStudent
 from apps.core.tenancy import school_of
 
 from .api import AnnualReportCardView, ReportCardView
@@ -36,7 +36,7 @@ def _own_published(model, request, pk, related):
 
 
 class ParentTermReportCardView(APIView):
-    permission_classes = [IsParent]
+    permission_classes = [IsPortalStudent]
 
     def get(self, request, pk):
         result, hold = _own_published(
@@ -56,7 +56,7 @@ class ParentTermReportCardView(APIView):
 
 
 class ParentAnnualReportCardView(APIView):
-    permission_classes = [IsParent]
+    permission_classes = [IsPortalStudent]
 
     def get(self, request, pk):
         result, hold = _own_published(

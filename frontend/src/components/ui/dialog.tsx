@@ -10,6 +10,7 @@ function Dialog({
   title,
   description,
   side = false,
+  wide = false,
   children,
 }: {
   open: boolean
@@ -17,6 +18,8 @@ function Dialog({
   title: string
   description?: ReactNode
   side?: boolean
+  /** Room for two columns. Only with `side`. */
+  wide?: boolean
   children: ReactNode
 }) {
   return (
@@ -27,7 +30,7 @@ function Dialog({
           className={cn(
             "fixed z-50 flex flex-col gap-4 overflow-y-auto bg-popover p-5 text-popover-foreground shadow-xl ring-1 ring-foreground/10 outline-none",
             side
-              ? "inset-y-0 right-0 w-full max-w-md"
+              ? cn("inset-y-0 right-0 w-full", wide ? "max-w-6xl" : "max-w-md")
               : "top-1/2 left-1/2 max-h-[90svh] w-[calc(100vw-2rem)] max-w-lg -translate-x-1/2 -translate-y-1/2 rounded-xl"
           )}
         >

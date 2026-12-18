@@ -5,9 +5,8 @@ Supports two targets:
 - ``subject_marks``: updates or creates SubjectResult rows for a chosen Term by
   Admission No + Subject, and recalculates affected TermResult totals.
 
-Nothing is ever deleted or truncated, blank spreadsheet cells never erase
-existing ERP values, and teacher section visibility (``own_class_only``) is
-enforced on every matched student.
+Nothing is ever deleted or truncated, and blank spreadsheet cells never erase
+existing ERP values.
 """
 
 from datetime import date, datetime
@@ -18,7 +17,6 @@ from django.db import transaction
 from apps.academics.models import Subject, Term
 from apps.reports.models import SubjectResult, TermResult
 from apps.schools.models import Enrolment, Student
-from apps.schools.visibility import own_class_only
 
 from . import services
 from .models import DataSource
@@ -89,13 +87,10 @@ def _grade_for_percent(pct, bands):
     return ""
 
 
-def _allowed_enrolments(school, user):
-    allowed = own_class_only(school, user)
+def _current_enrolments(school):
     qs = Enrolment.objects.filter(
         school=school, academic_year__is_current=True, status=Enrolment.Status.ACTIVE
     ).select_related("student", "section__class_level", "academic_year")
-    if allowed is not None:
-        qs = qs.filter(section_id__in=allowed)
     return {e.student.admission_number.strip().upper(): e for e in qs if e.student.admission_number}
 
 

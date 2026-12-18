@@ -14,7 +14,6 @@ from apps.exams.models import Exam
 from apps.fees.models import ExamEligibility
 from apps.reports.models import SubjectResult, TermResult
 from apps.schools.models import Enrolment, Section
-from apps.schools.visibility import own_class_only
 
 from .base import Extraction, SourceError, column_keys, profile_columns
 
@@ -62,10 +61,7 @@ def _table(labels, rows):
 
 
 def _sections(school, user, params):
-    allowed = own_class_only(school, user)
     sections = Section.objects.filter(school=school).select_related("class_level")
-    if allowed is not None:
-        sections = sections.filter(pk__in=allowed)
     if params.get("section"):
         sections = sections.filter(pk=params["section"])
         if not sections.exists():

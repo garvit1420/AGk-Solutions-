@@ -91,5 +91,6 @@ def delete_files(uploads):
         except OSError:
             pass
         upload.stored_path = ""
+        upload.extracted_text = ""  # goes with the file it was read from
         upload.deleted_at = timezone.now()
-        upload.save(update_fields=["stored_path", "deleted_at", "updated_at"])
+        upload.save(update_fields=["stored_path", "extracted_text", "deleted_at", "updated_at"])

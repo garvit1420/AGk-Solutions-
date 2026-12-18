@@ -226,7 +226,7 @@ export function MarksEntryPage() {
   return (
     <div className="grid gap-6">
       <Link to="/teacher" className="flex w-fit items-center gap-1.5 text-sm text-muted-foreground hover:underline">
-        <ArrowLeft className="size-4" aria-hidden /> My papers
+        <ArrowLeft className="size-4" aria-hidden /> My subjects
       </Link>
       <PageHeader
         title={`${paper.subject} · ${paper.exam_name}`}

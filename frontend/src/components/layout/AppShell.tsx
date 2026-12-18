@@ -5,13 +5,13 @@ import {
   CalendarRange,
   FileSpreadsheet,
   GraduationCap,
+  History,
   IndianRupee,
   KeyRound,
   LayoutDashboard,
   LogOut,
   School,
   Menu,
-  Settings,
   Sparkles,
   ShieldAlert,
   Users,
@@ -22,6 +22,7 @@ import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router'
 import { Select } from '@/components/common'
 import { Logo } from '@/components/Logo'
 import { Button } from '@/components/ui/button'
+import { FixUpdatesBell } from '@/features/validation/FixUpdatesBell'
 import { useCurrentUser } from '@/features/auth/currentUser'
 import { useLogout } from '@/features/auth/session'
 import { useQuery } from '@tanstack/react-query'
@@ -29,9 +30,7 @@ import { useTerm } from '@/features/term/termContext'
 import { TermProvider } from '@/features/term/TermProvider'
 import { apiFetch } from '@/lib/api'
 import { cn } from '@/lib/utils'
-import type { DashboardData, Role } from '@/types/api'
-
-const STAFF: Role[] = ['principal', 'admin', 'accountant', 'class_teacher', 'subject_teacher']
+import type { DashboardData } from '@/types/api'
 
 interface NavItem {
   to: string
@@ -39,49 +38,44 @@ interface NavItem {
   icon: LucideIcon
   step?: number
   end?: boolean
-  roles: Role[]
 }
 
-// Mirrors the server's permissions, so nobody is shown a page that would only
-// answer "access denied". The server still enforces every rule itself.
+// Only the principal reaches this layout; teachers and students have their own.
 const NAV_GROUPS: { title: string; items: NavItem[] }[] = [
   {
     title: 'Overview',
-    items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true, roles: STAFF }],
+    items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }],
   },
   {
     title: 'Result pipeline',
     items: [
-      { to: '/fees', label: 'Fees & eligibility', icon: IndianRupee, step: 1, roles: ['principal', 'admin', 'accountant'] },
+      { to: '/fees', label: 'Fees & eligibility', icon: IndianRupee, step: 1 },
       {
         to: '/exams',
         label: 'Exams & marks',
         icon: FileSpreadsheet,
         step: 2,
-        roles: ['principal', 'admin', 'class_teacher', 'subject_teacher'],
       },
       {
         to: '/validation',
         label: 'Discrepancy check',
         icon: ShieldAlert,
         step: 3,
-        roles: ['principal', 'admin', 'class_teacher', 'subject_teacher'],
       },
-      { to: '/results', label: 'Results', icon: Award, step: 4, roles: ['principal', 'admin', 'class_teacher'] },
+      { to: '/results', label: 'Results', icon: Award, step: 4 },
     ],
   },
   {
     title: 'Create',
-    items: [{ to: '/documents', label: 'Document studio', icon: Sparkles, roles: ['principal', 'admin', 'class_teacher'] }],
+    items: [{ to: '/documents', label: 'Document studio', icon: Sparkles }],
   },
   {
     title: 'Records',
     items: [
-      { to: '/students', label: 'Students', icon: Users, roles: STAFF },
-      { to: '/setup', label: 'College setup', icon: Settings, roles: ['principal', 'admin'] },
-      { to: '/my-class', label: 'Section grade cards', icon: School, roles: ['class_teacher'] },
-      { to: '/my-classes', label: 'My sections', icon: GraduationCap, roles: ['class_teacher', 'subject_teacher'] },
-      { to: '/my-classes', label: 'Teaching assignments', icon: GraduationCap, roles: ['principal', 'admin'] },
+      { to: '/students', label: 'Students', icon: Users },
+      { to: '/my-class', label: 'Section grade cards', icon: School },
+      { to: '/my-classes', label: 'Teaching assignments', icon: GraduationCap },
+      { to: '/activity', label: 'Activity history', icon: History },
     ],
   },
 ]
@@ -129,7 +123,6 @@ function Shell() {
   const groups = NAV_GROUPS.map((g) => ({
     ...g,
     items: g.items
-      .filter((item) => user.role && item.roles.includes(user.role))
       .filter((item) => item.to !== '/fees' || user.features.fees)
       .map((item) => (item.step ? { ...item, step: ++step } : item)),
   })).filter((g) => g.items.length > 0)
@@ -142,7 +135,7 @@ function Shell() {
 
   const sidebar = (
     <div className="flex h-full flex-col bg-sidebar text-sidebar-foreground">
-      <div className="flex h-16 items-center justify-between px-5">
+      <div className="flex h-14 shrink-0 items-center justify-between px-5">
         <Logo inverted />
         <button
           type="button"
@@ -154,7 +147,7 @@ function Shell() {
         </button>
       </div>
 
-      <div className="mx-4 mb-4 rounded-lg bg-sidebar-accent/60 px-3 py-2.5">
+      <div className="mx-3 mb-3 shrink-0 rounded-lg bg-sidebar-accent/60 px-3 py-2">
         <div className="truncate text-sm font-medium text-white">{user.school?.name}</div>
         <div className="mt-0.5 flex items-center gap-1.5 text-xs text-sidebar-foreground/70">
           <CalendarRange className="size-3.5" aria-hidden />
@@ -164,13 +157,13 @@ function Shell() {
         </div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3" aria-label="Main">
+      <nav className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 pb-2 [scrollbar-color:rgb(255_255_255/0.18)_transparent] [scrollbar-width:thin]" aria-label="Main">
         {groups.map((group) => (
-          <div key={group.title} className="mb-5">
-            <div className="px-3 pb-1.5 text-caption font-semibold tracking-wider text-sidebar-foreground/50 uppercase">
+          <div key={group.title} className="mb-3 last:mb-0">
+            <div className="px-3 pb-1 text-caption font-semibold tracking-wider text-sidebar-foreground/50 uppercase">
               {group.title}
             </div>
-            <ul className="grid gap-0.5">
+            <ul className="grid grid-cols-1 gap-0.5">
               {group.items.map(({ to, label, icon: Icon, end, step }) => (
                 <li key={to}>
                   <NavLink
@@ -178,7 +171,7 @@ function Shell() {
                     end={end}
                     className={({ isActive }) =>
                       cn(
-                        'group flex items-center gap-3 rounded-lg px-3 py-2 text-sm transition-colors',
+                        'group flex min-w-0 items-center gap-2.5 rounded-lg px-3 py-1.5 text-sm transition-colors',
                         isActive
                           ? 'bg-sidebar-primary text-sidebar-primary-foreground shadow-sm'
                           : 'text-sidebar-foreground hover:bg-sidebar-accent hover:text-white',
@@ -186,7 +179,7 @@ function Shell() {
                     }
                   >
                     <Icon className="size-4 shrink-0" aria-hidden />
-                    <span className="flex-1 truncate">{label}</span>
+                    <span className="min-w-0 flex-1 truncate" title={label}>{label}</span>
                     {to === '/validation' && (openBlockers > 0 || openWarnings > 0) && (
                       <span
                         className={cn(
@@ -215,18 +208,14 @@ function Shell() {
         ))}
       </nav>
 
-      <div className="border-t border-sidebar-border p-3">
+      <div className="shrink-0 border-t border-sidebar-border p-2">
         <div className="flex items-center gap-3 rounded-lg px-2 py-2">
           <div className="flex size-9 shrink-0 items-center justify-center rounded-full bg-sidebar-primary text-sm font-semibold text-white">
             {initials(displayName)}
           </div>
           <div className="min-w-0 flex-1 leading-tight">
             <div className="truncate text-sm font-medium text-white">{displayName}</div>
-            <div className="truncate text-xs text-sidebar-foreground/70">
-              {user.role_label}
-              {user.class_sections.length > 0 &&
-                ` · ${user.class_sections.map((s) => s.label.replace(`${user.term_label} `, '')).join(', ')}`}
-            </div>
+            <div className="truncate text-xs text-sidebar-foreground/70">{user.role_label}</div>
           </div>
           <Link
             to="/change-password"
@@ -283,6 +272,7 @@ function Shell() {
               <Logo />
             </div>
             <div className="ml-auto flex items-center gap-2">
+              {user.role === 'principal' && <FixUpdatesBell />}
               <label className="hidden text-sm text-muted-foreground sm:block" htmlFor="term-select">
                 Term
               </label>
@@ -290,7 +280,11 @@ function Shell() {
                 id="term-select"
                 aria-label="Exam term"
                 value={termId}
-                onChange={(e) => setTermId(Number(e.target.value))}
+                onChange={(e) => {
+                  setTermId(Number(e.target.value))
+                  // A section chosen for the other term does not exist in this one.
+                  navigate(location.pathname, { replace: true })
+                }}
                 className="h-9 max-w-44"
               >
                 {terms.map((t) => (
@@ -305,7 +299,7 @@ function Shell() {
         </header>
 
         <main className="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:py-8">
-          <Outlet />
+          <Outlet key={termId} />
         </main>
       </div>
     </div>

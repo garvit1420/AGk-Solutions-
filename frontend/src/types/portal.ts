@@ -17,10 +17,15 @@ export interface TabulationRow {
   internal: number | null
   external: number | null
   practical: number | null
+  // Mark in each paper by its name; "AB" for absent.
+  papers: Record<string, number | 'AB' | null>
   total: number | null
   max: number
   grade: string
   grade_point: number | null
+  // On the marks so far, while some papers are still to be entered.
+  expected_grade: string
+  expected_grade_point: number | null
   credits: number
   status: SubjectStatus
   attempt: number
@@ -36,6 +41,7 @@ export interface Tabulation {
   cgpa: number | null
   credits_total: number
   credits_earned: number
+  papers: { name: string; max: number }[]
   subjects: TabulationRow[]
   backlogs: { subject_id: number; code: string; subject: string; semester: number; attempts: number }[]
 }

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { Check, FileText, Loader2, Save, Wand2 } from 'lucide-react'
+import { Check, FileText, Loader2, Wand2 } from 'lucide-react'
 import { Link, useSearchParams } from 'react-router'
 
 import { ErrorAlert, PageHeader, Select, SuccessAlert, ToneBadge } from '@/components/common'
@@ -16,23 +16,16 @@ import { apiFetch } from '@/lib/api'
 import type { ClassSheet, ClassSheetCell, ClassSheetResult, ClassSheetStudent } from '@/types/api'
 
 function Cell({ cell }: { cell: ClassSheetCell | undefined }) {
-  if (!cell || cell.obtained === null) {
+  // A part total reads like a final mark, so nothing shows until every exam is in.
+  if (!cell?.complete) {
     return (
-      <span className="text-amber-600" title="No marks entered yet">
+      <span className="text-amber-600" title="Marks for this subject are not all entered yet">
         —
       </span>
     )
   }
   if (cell.absent) return <span title="Absent">AB</span>
-  return (
-    <span
-      className={cell.complete ? 'tabular-nums' : 'text-amber-600 tabular-nums'}
-      title={cell.complete ? undefined : 'Some marks for this subject are still missing'}
-    >
-      {Number(cell.obtained)}
-      {!cell.complete && '*'}
-    </span>
-  )
+  return <span className="tabular-nums">{Number(cell.obtained)}</span>
 }
 
 function resultBadge(r: ClassSheetResult) {
@@ -43,8 +36,8 @@ function resultBadge(r: ClassSheetResult) {
 }
 
 /**
- * The class teacher's page: every subject's marks for their section side by
- * side, draft report cards for the class, and a remark for each child.
+ * Section grade cards: every subject's marks for a section side by
+ * side, and draft report cards for the class.
  */
 export function MyClassPage() {
   const { attendance } = useCurrentUser().features
@@ -77,7 +70,7 @@ export function MyClassPage() {
     <div className="grid gap-4">
       <PageHeader
         title={data ? `My section · ${data.section.label}` : 'My section'}
-        description={`${term.name}: what each subject teacher has entered for your section. Make the grade cards when the marks are in, add a remark for each student, then the principal publishes them.`}
+        description={`${term.name}: what each teacher has entered for this section. Make the grade cards when the marks are in, then publish them.`}
         actions={
           data && (
             <Button disabled={make.isPending || data.students.length === 0} onClick={() => make.mutate(data.section.id)}>
@@ -141,7 +134,7 @@ export function MyClassPage() {
             {incomplete.length > 0 && (
               <p className="text-sm text-muted-foreground">
                 Still waiting on {incomplete.map((s) => s.name).join(', ')}. A grade card made now shows those as
-                incomplete. Make them again once the marks are in. Remarks you have written are kept.
+                incomplete. Make them again once the marks are in.
               </p>
             )}
           </CardContent>
@@ -169,13 +162,12 @@ export function MyClassPage() {
                   <TableHead className="text-right">Total</TableHead>
                   {attendance && <TableHead>Attendance</TableHead>}
                   <TableHead>Result</TableHead>
-                  <TableHead>Remark</TableHead>
                   <TableHead className="pr-4 text-right">Grade card</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
                 {data.students.map((student) => (
-                  <StudentRow key={`${student.enrolment_id}:${student.result?.id}:${student.result?.remark}`} student={student} subjects={data.subjects} />
+                  <StudentRow key={student.enrolment_id} student={student} subjects={data.subjects} subjectMax={Number(data.subject_max)} />
                 ))}
               </TableBody>
             </Table>
@@ -189,23 +181,23 @@ export function MyClassPage() {
   )
 }
 
-function StudentRow({ student, subjects }: { student: ClassSheetStudent; subjects: ClassSheet['subjects'] }) {
+function StudentRow({
+  student,
+  subjects,
+  subjectMax,
+}: {
+  student: ClassSheetStudent
+  subjects: ClassSheet['subjects']
+  subjectMax: number
+}) {
   const { attendance } = useCurrentUser().features
   const queryClient = useQueryClient()
   const result = student.result
-  const [remark, setRemark] = useState(result?.remark ?? '')
   const [attOpen, setAttOpen] = useState(false)
   const [attDays, setAttDays] = useState('')
   const [attWorking, setAttWorking] = useState('24')
   const [attMonth, setAttMonth] = useState(() => String(new Date().getMonth() + 1))
   const [attYear, setAttYear] = useState(() => String(new Date().getFullYear()))
-  const locked = !result || result.status === 'published'
-  const dirty = !!result && remark.trim() !== result.remark
-
-  const save = useMutation({
-    mutationFn: () => apiFetch(`/class/remark/${result?.id}/`, { method: 'POST', body: { remark } }),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['class-sheet'] }),
-  })
 
   const saveAtt = useMutation({
     mutationFn: () =>
@@ -225,6 +217,14 @@ function StudentRow({ student, subjects }: { student: ClassSheetStudent; subject
     },
   })
 
+  // Adds up exactly the subject totals shown in this row.
+  const shown = subjects.flatMap((s) => {
+    const cell = student.cells[String(s.id)]
+    return cell?.complete ? [Number(cell.obtained)] : []
+  })
+  const total = shown.reduce((sum, marks) => sum + marks, 0)
+  const graded = result && result.outcome !== 'incomplete'
+
   return (
     <TableRow>
       <TableCell className="pl-4 tabular-nums">{student.roll_number}</TableCell>
@@ -238,14 +238,16 @@ function StudentRow({ student, subjects }: { student: ClassSheetStudent; subject
         </TableCell>
       ))}
       <TableCell className="text-right tabular-nums">
-        {result ? (
+        {shown.length > 0 ? (
           <>
             <div>
-              {Number(result.total_obtained)}/{Number(result.total_max)}
+              {total}/{shown.length * subjectMax}
             </div>
-            <div className="text-xs text-muted-foreground">
-              {result.percent}% · {result.grade || '—'}
-            </div>
+            {graded && (
+              <div className="text-xs text-muted-foreground">
+                {result.percent}% · {result.grade || '—'}
+              </div>
+            )}
           </>
         ) : (
           <span className="text-muted-foreground">—</span>
@@ -376,31 +378,8 @@ function StudentRow({ student, subjects }: { student: ClassSheetStudent; subject
           <span className="text-xs text-muted-foreground">Not made yet</span>
         )}
       </TableCell>
-      <TableCell>
-        <div className="flex items-center gap-1">
-          <Input
-            aria-label={`Remark for ${student.name}`}
-            value={remark}
-            maxLength={300}
-            disabled={locked}
-            onChange={(e) => setRemark(e.target.value)}
-            placeholder={result ? 'e.g. Good progress' : 'Make the grade card first'}
-            className="w-52"
-          />
-          <Button
-            size="sm"
-            variant={dirty ? 'default' : 'ghost'}
-            disabled={!dirty || save.isPending}
-            onClick={() => save.mutate()}
-            aria-label={`Save remark for ${student.name}`}
-          >
-            <Save aria-hidden />
-          </Button>
-        </div>
-        {save.error && <div className="mt-1 text-xs text-destructive">{(save.error as Error).message}</div>}
-      </TableCell>
       <TableCell className="pr-4 text-right">
-        {result ? (
+        {graded ? (
           <Link
             to={`/print/report-card/${result.id}`}
             className="inline-flex items-center gap-1 text-sm font-medium text-primary hover:underline"

@@ -54,6 +54,8 @@ REGISTRY: dict[str, Spec] = {
     "ai.provider": Spec("choice", "disabled", group="ai", choices=AI_PROVIDERS),
     "ai.model": Spec("str", "", 0, 80, "ai"),
     "ai.allow_external": Spec("bool", False, group="ai"),
+    # Read pages with Tesseract on the server and send the model only the text.
+    "ai.ocr": Spec("bool", False, group="ai"),
     # Messages one student may send the study assistant per day. 0 turns it off.
     "ai.student_chat_daily_limit": Spec("int", 15, 0, 500, "ai"),
     "analysis.max_pages": Spec("int", 20, 1, 100, "analysis"),

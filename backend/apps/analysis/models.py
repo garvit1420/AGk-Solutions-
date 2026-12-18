@@ -1,8 +1,8 @@
 """AI study analysis: a question paper and a student's answer sheet, read by a
 multimodal model, turned into a list of what to improve.
 
-A teacher runs it for a class and releases it after review. Nothing here writes
-to marks or results. The estimate is advice to the student, never a mark.
+A teacher runs it for a class and releases it after review. The estimate is never
+a mark by itself: marks are written only when the teacher approves them.
 """
 
 from django.db import models
@@ -18,12 +18,21 @@ class AnalysisBatch(TenantModel):
         DONE = "done", "Done"
         CANCELLED = "cancelled", "Cancelled"
 
+    class Kind(models.TextChoices):
+        FEEDBACK = "feedback", "AI analysis"  # advice for the student
+        MARKING = "marking", "Copy checking"  # marks for the teacher to approve
+
+    kind = models.CharField(max_length=10, choices=Kind.choices, default=Kind.FEEDBACK)
+
     paper = models.ForeignKey("exams.Exam", on_delete=models.CASCADE, related_name="analysis_batches")
     teacher = models.ForeignKey(
         "schools.Teacher", on_delete=models.CASCADE, related_name="analysis_batches"
     )
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.RUNNING)
     total = models.PositiveSmallIntegerField(default=0)
+    # What the teacher told the model to check the sheets against.
+    syllabus = models.TextField(blank=True)
+    instructions = models.TextField(blank=True)
     done = models.PositiveSmallIntegerField(default=0)
     failed = models.PositiveSmallIntegerField(default=0)
 
@@ -68,6 +77,9 @@ class StudyAnalysis(TenantModel):
     )
     teacher_note = models.CharField(max_length=500, blank=True)
     edited = models.BooleanField(default=False)
+    # The total the teacher approved into the marks register, if any.
+    marks_approved = models.DecimalField(max_digits=6, decimal_places=2, null=True, blank=True)
+    marks_approved_at = models.DateTimeField(null=True, blank=True)
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.QUEUED)
     step = models.CharField(max_length=40, blank=True)
     error = models.CharField(max_length=300, blank=True)
@@ -114,6 +126,11 @@ class StudyUpload(TenantModel):
     mime = models.CharField(max_length=40)
     size_bytes = models.PositiveIntegerField()
     pages = models.PositiveSmallIntegerField(default=1)
+    # What was read from the file, so the teacher can compare it with the file.
+    extracted_text = models.TextField(blank=True)
+    # The teacher saw this text, and may have corrected it, before sending it. It
+    # is then what gets read, not the file.
+    text_reviewed = models.BooleanField(default=False)
     deleted_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:

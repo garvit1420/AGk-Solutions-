@@ -5,6 +5,7 @@ import io
 import json
 import logging
 import secrets
+import textwrap
 
 from django.conf import settings
 from django.http import HttpResponse
@@ -50,6 +51,8 @@ def build_sheet(request, semester):
     stale = list(terms.filter(stale=True))
     for result in stale:
         compute_results(result.term_id, student_id=student.pk)
+    if terms.filter(outcome=TermResult.Outcome.INCOMPLETE).exists():
+        raise NotFound("The marksheet is available once all your marks are entered.")
     return tabulation.tabulation(
         published, semester, get_setting(school, "grading.backlog_counts_in_sgpa")
     )
@@ -66,10 +69,11 @@ def payload_of(school, profile, sheet):
         "semester": sheet["semester"],
         "sgpa": sheet["sgpa"],
         "cgpa": sheet["cgpa"],
+        # Exam by exam, as the student's own results page shows them.
+        "papers": [p["name"] for p in sheet["papers"]],
         "subjects": [
             {k: row[k] for k in (
-                "code", "subject", "internal", "external", "practical", "total", "max",
-                "grade", "grade_point", "credits", "status",
+                "code", "subject", "papers", "total", "max", "grade", "grade_point", "credits", "status",
             )}
             for row in sheet["subjects"]
         ],
@@ -148,22 +152,30 @@ def render(payload, issue, verify_url, photo=None, period="Semester"):
             preserveAspectRatio=True, anchor="n",
         )
 
-    head = ["Code", "Subject", "Int", "Ext", "Prac", "Total", "Grade", "GP", "Cr", "Result"]
+    papers = payload["papers"]
+    head = ["Code", "Subject", *(name.replace(" ", "\n", 1) for name in papers), "Total", "Grade", "GP", "Cr", "Result"]
+    # The exam columns share what the fixed ones leave; the subject takes the rest.
+    paper_width = min(15, 56 / max(len(papers), 1))
+    subject_width = 93 - paper_width * len(papers)
+    subject_letters = int(subject_width / 1.7)
     rows = [head] + [
         [
-            s["code"], s["subject"][:34], _cell(s["internal"]), _cell(s["external"]), _cell(s["practical"]),
+            s["code"], "\n".join(textwrap.wrap(s["subject"], subject_letters)), *(_cell(s["papers"].get(name)) for name in papers),
             "-" if s["total"] is None else f"{_cell(s['total'])}/{_cell(s['max'])}",
             s["grade"] or "-", _cell(s["grade_point"]), _cell(s["credits"]), s["status"].title(),
         ]
         for s in payload["subjects"]
     ]
-    table = Table(rows, colWidths=[w * mm for w in (17, 58, 10, 10, 11, 18, 13, 9, 9, 20)])
+
+    widths = (16, subject_width, *[paper_width] * len(papers), 17, 12, 8, 8, 15)
+    table = Table(rows, colWidths=[w * mm for w in widths])
     table.setStyle(
         TableStyle(
             [
                 ("FONT", (0, 0), (-1, 0), "Helvetica-Bold", 8.5),
                 ("FONT", (0, 1), (-1, -1), "Helvetica", 8.5),
                 ("GRID", (0, 0), (-1, -1), 0.4, colors.grey),
+                ("VALIGN", (0, 0), (-1, -1), "MIDDLE"),
                 ("ALIGN", (2, 0), (-1, -1), "CENTER"),
             ]
         )

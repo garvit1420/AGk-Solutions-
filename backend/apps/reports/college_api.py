@@ -22,6 +22,7 @@ from apps.schools.models import Enrolment
 
 from .models import TermResult
 from .services import stats, tabulation
+from .services.compute import compute_results
 
 
 def results_on_hold(school, student):
@@ -91,6 +92,11 @@ class MyTabulationView(APIView):
         raw = request.query_params.get("semester")
         if raw and not raw.isdigit():
             raise ValidationError({"semester": "Must be a semester number."})
+        # A draft result follows the marks as they are entered. A published one
+        # changes only when the principal computes it again.
+        stale = visible_results(request).filter(stale=True).exclude(status=TermResult.Status.PUBLISHED)
+        for term_id in set(stale.values_list("term_id", flat=True)):
+            compute_results(term_id, student_id=request.student.pk)
         sheet = tabulation.tabulation(
             visible_results(request),
             int(raw) if raw else None,

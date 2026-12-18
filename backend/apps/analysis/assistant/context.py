@@ -73,6 +73,17 @@ SUBJECT_FIELDS = (
 )
 
 
+def _went_well(result):
+    """Older analyses have no list of their own, so their strong topics stand in."""
+    if "went_well" in result:
+        return result["went_well"]
+    return [
+        {"topic": t.get("name", ""), "detail": "Strong"}
+        for t in result.get("topics", [])
+        if t.get("strength") == "strong"
+    ]
+
+
 def build_student_study_context(student):
     school = student.school
     scrub = scrubber(student)
@@ -90,6 +101,14 @@ def build_student_study_context(student):
         {
             "subject": analysis.subject.name,
             "teacher_note": scrub(analysis.teacher_note),
+            "went_well": [
+                {key: scrub(str(item.get(key, ""))) for key in ("topic", "detail")}
+                for item in _went_well(analysis.result_json or {})
+            ],
+            "gaps": [
+                {key: scrub(str(gap.get(key, ""))) for key in ("topic", "missing")}
+                for gap in (analysis.result_json or {}).get("gaps", [])
+            ],
             "improvement_areas": [
                 {key: scrub(str(area.get(key, ""))) for key in ("topic", "why", "what_to_practice")}
                 for area in (analysis.result_json or {}).get("improvement_areas", [])

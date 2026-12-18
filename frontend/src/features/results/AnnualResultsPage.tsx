@@ -94,7 +94,7 @@ export function AnnualResultsPage() {
   })
 
   const counts = annual.data?.counts
-  const canCompute = user.role === 'admin' || user.role === 'principal'
+  const canCompute = user.role === 'principal'
   const canPublish = user.role === 'principal'
 
   return (

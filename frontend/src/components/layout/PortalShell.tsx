@@ -14,6 +14,8 @@ export interface PortalItem {
   label: string
   icon: LucideIcon
   end?: boolean
+  /** Things waiting for the user on that page. */
+  badge?: number
 }
 
 function initials(name: string) {
@@ -62,9 +64,9 @@ export function PortalShell({
         <div className="mt-0.5 text-xs text-sidebar-foreground/70">{user.role_label} portal</div>
       </div>
 
-      <nav className="flex-1 overflow-y-auto px-3" aria-label="Portal sections">
-        <ul className="grid gap-0.5">
-          {items.map(({ to, label, icon: Icon, end }) => (
+      <nav className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto px-3 [scrollbar-color:rgb(255_255_255/0.18)_transparent] [scrollbar-width:thin]" aria-label="Portal sections">
+        <ul className="grid grid-cols-1 gap-0.5">
+          {items.map(({ to, label, icon: Icon, end, badge }) => (
             <li key={to}>
               <NavLink
                 to={to}
@@ -81,6 +83,11 @@ export function PortalShell({
               >
                 <Icon className="size-4 shrink-0" aria-hidden />
                 <span className="flex-1 truncate">{label}</span>
+                {!!badge && (
+                  <span className="rounded-full bg-red-600 px-1.5 py-0.5 text-micro font-semibold text-white tabular-nums">
+                    {badge}
+                  </span>
+                )}
               </NavLink>
             </li>
           ))}

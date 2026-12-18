@@ -55,13 +55,13 @@ const cell = 'border border-neutral-400 px-2 py-1'
 export function ReportCardPage() {
   const { attendance } = useCurrentUser().features
   const { resultId } = useParams()
-  // A parent is served by the endpoint that only returns their own child's published card.
+  // A student is served by the endpoint that only returns their own published card.
   const role = useCurrentUser().role
-  const isParent = role === 'parent' || role === 'student'
+  const isStudent = role === 'student'
   const card = useQuery({
     queryKey: ['report-card', resultId],
     queryFn: ({ signal }) =>
-      apiFetch<ReportCard>(isParent ? `/parent/report-card/term/${resultId}/` : `/results/${resultId}/report-card/`, {
+      apiFetch<ReportCard>(isStudent ? `/parent/report-card/term/${resultId}/` : `/results/${resultId}/report-card/`, {
         signal,
       }),
   })
@@ -350,12 +350,12 @@ export function AnnualReportCardPage() {
   const { attendance } = useCurrentUser().features
   const { resultId } = useParams()
   const role = useCurrentUser().role
-  const isParent = role === 'parent' || role === 'student'
+  const isStudent = role === 'student'
   const card = useQuery({
     queryKey: ['annual-card', resultId],
     queryFn: ({ signal }) =>
       apiFetch<AnnualReportCard>(
-        isParent ? `/parent/report-card/annual/${resultId}/` : `/results/annual/${resultId}/report-card/`,
+        isStudent ? `/parent/report-card/annual/${resultId}/` : `/results/annual/${resultId}/report-card/`,
         { signal },
       ),
   })

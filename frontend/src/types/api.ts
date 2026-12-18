@@ -1,14 +1,6 @@
 // Shapes returned by the Django API. Keys mirror the server's snake_case.
 
-export type Role =
-  | 'principal'
-  | 'admin'
-  | 'accountant'
-  | 'class_teacher'
-  | 'subject_teacher'
-  | 'parent'
-  | 'student'
-  | 'teacher'
+export type Role = 'principal' | 'teacher' | 'student'
 
 export interface SchoolSummary {
   id: number
@@ -25,8 +17,6 @@ export interface SessionUser {
   role_label: string
   must_change_password: boolean
   is_superuser: boolean
-  /** The section(s) a class teacher is in charge of. Empty for everyone else. */
-  class_sections: { id: number; label: string }[]
   school: SchoolSummary | null
   /** Parts of the old school product that are switched off for the college. */
   features: { fees: boolean; attendance: boolean }
@@ -117,7 +107,7 @@ export interface DashboardData {
     open_info: number
     closed: number
   }
-  results: { draft: number; published: number; withheld: number }
+  results: { draft: number; published: number; withheld: number; incomplete: number }
   charts: {
     grades: { grade: string; count: number }[]
     class_averages: { class_number: number; average: string }[]
@@ -238,7 +228,34 @@ export interface ValidationRunInfo {
   info_count: number
 }
 
+export interface FixRequest {
+  id: number
+  term_id: number
+  term: string
+  teacher_id: number
+  teacher: string
+  note: string
+  sent_at: string
+  asked: number
+  remaining: number
+  fixed: number
+  responded_at: string | null
+  unseen: boolean
+}
+
+export interface TeacherBlockerRow {
+  teacher_id: number | null
+  teacher: string
+  open: number
+  request: FixRequest | null
+}
+
+export interface MyFixRequest extends FixRequest {
+  items: { id: number; rule_code: string; message: string; exam_id: number | null; can_remove: boolean }[]
+}
+
 export interface ValidationSummary {
+  branches: { id: number; code: string; name: string; section_ids: number[] }[]
   term: number
   last_run: ValidationRunInfo | null
   open: { blocker: number; warning: number; info: number }
@@ -559,7 +576,7 @@ export interface ParentOverview {
   children: ParentChild[]
 }
 
-export interface ParentLoginSummary {
+export interface StudentLoginSummary {
   students: number
   linked: number
   waiting_for_login: number
@@ -567,28 +584,29 @@ export interface ParentLoginSummary {
   per_run: number
 }
 
-export interface ParentLogin {
+export interface StudentLogin {
   username: string
-  /** Shown once, at creation. Null for a login that already existed. */
-  password: string | null
+  /** Shown once, at creation. */
+  password: string
   guardian: string
   phone: string
   children: string[]
   is_new: boolean
 }
 
-export interface ParentLoginResult extends ParentLoginSummary {
+export interface StudentLoginResult extends StudentLoginSummary {
   created: number
-  logins: ParentLogin[]
+  logins: StudentLogin[]
 }
 
 export interface TeachingSubject {
   id: number
   name: string
   code: string
+  department_id: number | null
+  teacher_id: number | null
   assignment_id: number | null
   teacher: string | null
-  mine: boolean
   has_marks: boolean
   can_release: boolean
 }
@@ -602,8 +620,8 @@ export interface TeachingSection {
 
 export interface TeachingOverview {
   academic_year: string
-  can_choose: boolean
   sections: TeachingSection[]
+  teachers: { id: number; name: string; department_id: number }[]
 }
 
 export interface SetupClass {
@@ -688,6 +706,8 @@ export interface ClassSheet {
 export interface StudentClass {
   id: number
   label: string
+  semester: number
+  branch: string
   students: number
   /** True for the section this user is the class teacher of. */
   mine: boolean

@@ -4,17 +4,17 @@ from django.contrib.auth import get_user_model
 
 from apps.accounts.constants import Role
 from apps.fees.models import ExamEligibility, PaymentReceipt
-from apps.fees.tests.test_parent_portal import ParentFixtures
+from apps.fees.tests.test_parent_portal import PortalFixtures
 
 User = get_user_model()
 
 
-class StudentPortalTests(ParentFixtures):
+class StudentPortalTests(PortalFixtures):
     def create_student_logins(self):
         self.client.force_authenticate(self.principal)
         return self.client.post("/api/students-login/create/", {}, format="json")
 
-    def login_as_student(self, admission="1001"):
+    def sign_in_new_login(self, admission="1001"):
         body = self.create_student_logins().json()
         mine = next(x for x in body["logins"] if x["username"] == {"1001": "alpha.aarav", "1002": "alpha.diya"}[admission])
         student = User.objects.get(username=mine["username"])
@@ -38,18 +38,18 @@ class StudentPortalTests(ParentFixtures):
         self.assertEqual(user.student.first_name, "Aarav")
         self.assertEqual(self.create_student_logins().json()["created"], 0, "never re-issued")
 
-    def test_only_principal_or_admin_can_create_student_logins(self):
+    def test_only_the_principal_can_create_student_logins(self):
         self.client.force_authenticate(self.teacher)
         self.assertEqual(self.client.post("/api/students-login/create/", {}, format="json").status_code, 403)
 
     def test_student_sees_only_their_own_record_and_fees(self):
-        self.login_as_student("1001")
+        self.sign_in_new_login("1001")
         body = self.client.get("/api/parent/children/").json()
         self.assertEqual([c["name"] for c in body["children"]], ["Aarav"])
         self.assertEqual(body["children"][0]["outstanding"], "5000.00")
 
     def test_student_can_pay_their_own_fees_but_not_a_classmates(self):
-        self.login_as_student("1001")
+        self.sign_in_new_login("1001")
         r = self.client.post("/api/parent/pay/", {"enrolment": self.aarav_en.pk, "amount": "5000.00"}, format="json")
         self.assertEqual(r.status_code, 201, r.content)
         self.assertEqual(PaymentReceipt.objects.get().enrolment, self.aarav_en)
@@ -58,6 +58,6 @@ class StudentPortalTests(ParentFixtures):
         self.assertEqual(other.status_code, 404, "a sibling's fees are not reachable")
 
     def test_student_cannot_use_staff_screens(self):
-        self.login_as_student("1001")
+        self.sign_in_new_login("1001")
         self.assertEqual(self.client.get("/api/students/").status_code, 403)
         self.assertEqual(self.client.post("/api/students-login/create/", {}, format="json").status_code, 403)

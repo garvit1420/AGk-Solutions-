@@ -44,10 +44,8 @@ class SetupTests(APITestCase):
         cls.sec7b = Section.objects.create(school=s, class_level=cls.level7, name="B")
         make = User.objects.create_staff_user
         cls.principal = make(school=s, role=Role.PRINCIPAL, short_username="principal", password=PASSWORD)
-        cls.admin = make(school=s, role=Role.ADMIN, short_username="admin", password=PASSWORD)
-        cls.teacher = make(school=s, role=Role.SUBJECT_TEACHER, short_username="t1", password=PASSWORD)
-        cls.accountant = make(school=s, role=Role.ACCOUNTANT, short_username="acc", password=PASSWORD)
-        cls.parent = make(school=s, role=Role.PARENT, short_username="p1", password=PASSWORD)
+        cls.teacher = make(school=s, role=Role.TEACHER, short_username="t1", password=PASSWORD)
+        cls.student_user = make(school=s, role=Role.STUDENT, short_username="p1", password=PASSWORD)
 
     def post(self, path, body=None, user=None):
         self.client.force_authenticate(user or self.principal)
@@ -75,13 +73,13 @@ class SetupTests(APITestCase):
 
     # --- who may use it --------------------------------------------------------
 
-    def test_only_principal_and_admin_may_use_setup(self):
-        for user in (self.teacher, self.accountant, self.parent):
+    def test_only_the_principal_may_use_setup(self):
+        for user in (self.teacher, self.student_user):
             self.client.force_authenticate(user)
             self.assertEqual(self.client.get("/api/setup/").status_code, 403, user.role)
             for path in ("year/", "subjects/", "scheme/", "papers/"):
                 self.assertEqual(self.post(path, {}, user).status_code, 403, (user.role, path))
-        self.assertEqual(self.get_status(self.admin)["year"], None)
+        self.assertEqual(self.get_status(self.principal)["year"], None)
 
     def test_anonymous_is_refused(self):
         self.client.force_authenticate(None)
@@ -290,21 +288,6 @@ class SetupTests(APITestCase):
         self.assertFalse(Exam.objects.filter(school=other).exists())
         self.assertTrue(Exam.objects.filter(school=self.school).exists())
 
-    def test_end_to_end_papers_then_teacher_chooses_class_then_can_enter_marks(self):
-        self.ready()
-        self.post("papers/")
-        term = self.get_status()["schemes"][0]["terms"][0]["id"]
-        maths7 = Subject.objects.get(class_level=self.level7, name="Mathematics")
-
-        self.client.force_authenticate(self.teacher)
-        self.assertEqual(self.client.get("/api/exams/", {"term": term, "mine": "1"}).json()["results"], [])
-        r = self.client.post("/api/teaching/", {"section": self.sec7a.pk, "subject": maths7.pk}, format="json")
-        self.assertEqual(r.status_code, 201, r.content)
-        mine = self.client.get("/api/exams/", {"term": term, "mine": "1"}).json()["results"]
-        self.assertEqual({e["subject"] for e in mine}, {"Mathematics"})
-        self.assertEqual({e["section"] for e in mine}, {str(self.sec7a)})
-        self.assertTrue(all(e["can_edit"] for e in mine))
-        self.assertEqual(TeacherAssignment.objects.count(), 1)
 
     def test_status_lists_classes_with_their_counts(self):
         self.make_subjects(("English",))

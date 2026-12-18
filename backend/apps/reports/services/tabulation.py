@@ -7,8 +7,13 @@ shows its latest graded sitting.
 from datetime import timedelta
 from decimal import Decimal
 
+from apps.academics.models import AssessmentComponent
+from apps.core.settings_registry import load_settings
+from apps.exams.models import MarkEntry
+
 from ..models import SubjectResult, TermResult
-from . import grading, history
+from . import grading, history, stats
+from .compute import _grading
 
 
 def _semester(result):
@@ -52,6 +57,60 @@ def _rows(terms):
     )
 
 
+def _papers(rows, terms):
+    """The mark in each paper, as columns and as {subject result: {paper: mark}}."""
+    term_of = {r.pk: (r.enrolment_id, r.term_id) for r in terms}
+    wanted = {(*term_of[r.term_result_id], r.subject_id): r.pk for r in rows}
+    marks = (
+        MarkEntry.objects.filter(
+            enrolment_id__in=[enrolment for enrolment, _ in term_of.values()],
+            exam__component__term_id__in=[term for _, term in term_of.values()],
+            exam__component__counts_toward_total=True,
+        )
+        .select_related("exam__component")
+        .order_by("exam__component__sequence")
+    )
+    columns, found = {}, {}
+    for mark in marks:
+        component = mark.exam.component
+        row = wanted.get((mark.enrolment_id, component.term_id, mark.exam.subject_id))
+        if row is None:
+            continue
+        columns.setdefault(component.name, (component.sequence, float(component.max_marks)))
+        found.setdefault(row, {})[component.name] = "AB" if mark.is_absent else _number(mark.marks_obtained)
+    # A paper nobody has marked yet still gets its column, with a dash in it.
+    for exam_term, name, sequence, maximum in AssessmentComponent.objects.filter(
+        term_id__in=[term for _, term in term_of.values()], counts_toward_total=True, is_practical=False
+    ).values_list("term_id", "name", "sequence", "max_marks"):
+        columns.setdefault(name, (sequence, float(maximum)))
+    ordered = sorted(columns.items(), key=lambda item: item[1][0])
+    return [{"name": name, "max": maximum} for name, (_, maximum) in ordered], found
+
+
+def _expected(rows, terms):
+    """{subject result: (grade, grade point)} on the marks entered so far.
+
+    Only for a result that is still missing papers and is not published. It is
+    shown beside the table and never stored, so ranks, SGPA and the printed
+    marksheet do not see it.
+    """
+    drafts = {r.pk: r for r in terms if r.status != TermResult.Status.PUBLISHED}
+    found, graders = {}, {}
+    for row in rows:
+        result = drafts.get(row.term_result_id)
+        if result is None or row.status != grading.INCOMPLETE:
+            continue
+        if row.marks_obtained is None or not row.marks_max:
+            continue
+        if result.term_id not in graders:
+            scheme = result.term.exam_scheme
+            graders[result.term_id] = _grading(result.school, scheme, load_settings(result.school))
+        grade_for, _, rules = graders[result.term_id]
+        grade = grade_for(stats.percent_of(row.marks_obtained, row.marks_max))
+        found[row.pk] = (grade, _number(rules["points"].get(grade)))
+    return found
+
+
 def _summary(rows, count_backlogs):
     triples = [(r.credits, r.grade_point, r.status) for r in rows]
     statuses = {r.status for r in rows}
@@ -89,6 +148,8 @@ def tabulation(results, number=None, count_backlogs=True, window_days=0):
         return None
     rows = _shown(_rows(terms))
     status, sgpa = _summary(rows, count_backlogs)
+    papers, paper_marks = _papers(rows, terms)
+    expected = _expected(rows, terms)
     open_until = {
         r.pk: r.published_at + timedelta(days=window_days)
         for r in terms
@@ -124,6 +185,7 @@ def tabulation(results, number=None, count_backlogs=True, window_days=0):
         "cgpa": _number(grading.cumulative(past, count_backlogs)),
         "credits_total": float(sum((r.credits for r in rows), Decimal("0"))),
         "credits_earned": float(sum((r.credits for r in rows if r.status == grading.PASS), Decimal("0"))),
+        "papers": papers,
         "subjects": [
             {
                 "id": r.pk,
@@ -133,9 +195,12 @@ def tabulation(results, number=None, count_backlogs=True, window_days=0):
                 "internal": _number(r.internal),
                 "external": _number(r.external),
                 "practical": _number(r.practical),
+                "papers": paper_marks.get(r.pk, {}),
                 "total": _number(r.marks_obtained),
                 "max": _number(r.marks_max),
                 "grade": r.grade,
+                "expected_grade": expected.get(r.pk, ("", None))[0],
+                "expected_grade_point": expected.get(r.pk, ("", None))[1],
                 "grade_point": _number(r.grade_point),
                 "credits": float(r.credits),
                 "status": r.status,

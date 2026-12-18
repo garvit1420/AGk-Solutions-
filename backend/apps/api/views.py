@@ -31,7 +31,6 @@ from apps.audit.models import AuditLog
 from apps.core.college import current_college
 from apps.core.settings_registry import college_name, load_settings, term_label
 from apps.core.tenancy import school_of
-from apps.schools.models import Section
 
 
 def _client_ip(request):
@@ -53,14 +52,6 @@ def _serialise_user(user, school):
         "is_superuser": user.is_superuser,
         "features": {"fees": config["feature.fees"], "attendance": config["feature.attendance"]},
         "is_exam_cell": bool((teacher := teacher_of(user)) and teacher.is_exam_cell),
-        "class_sections": [
-            {"id": s.pk, "label": str(s)}
-            for s in Section.objects.filter(school=school, class_teacher=user)
-            .select_related("class_level")
-            .order_by("class_level__number", "name")
-        ]
-        if school and user.role == Role.CLASS_TEACHER
-        else [],
         "term_label": term_label(school),
         "school": (
             {
@@ -144,6 +135,17 @@ class LoginView(APIView):
         lockout.clear(username)
         # Django cycles the session key here, which prevents session fixation.
         login(request, user)
+        if user.school_id:
+            AuditLog.objects.create(
+                school=user.school,
+                actor=user,
+                action=AuditLog.Action.LOGGED_IN,
+                summary=f"{user.username} logged in",
+                target_model="accounts.User",
+                target_id=str(user.pk),
+                ip_address=_client_ip(request),
+                user_agent=request.META.get("HTTP_USER_AGENT", "")[:300],
+            )
 
         return Response({"authenticated": True, "user": _serialise_user(user, user.school)})
 

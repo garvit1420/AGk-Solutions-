@@ -8,18 +8,18 @@ import { Button } from '@/components/ui/button'
 import { Card, CardContent } from '@/components/ui/card'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { apiFetch } from '@/lib/api'
-import type { ParentLogin, ParentLoginResult, ParentLoginSummary } from '@/types/api'
+import type { StudentLogin, StudentLoginResult, StudentLoginSummary } from '@/types/api'
 
-// A cell that starts with these is read as a formula by Excel. A guardian's
+// A cell that starts with these is read as a formula by Excel. A student's
 // name comes from an uploaded sheet, so it is neutralised before it is saved.
 function csvCell(value: string): string {
   const safe = /^[=+\-@\t\r]/.test(value) ? `'${value}` : value
   return `"${safe.replace(/"/g, '""')}"`
 }
 
-function downloadCsv(logins: ParentLogin[], fileName: string, header: string[]) {
+function downloadCsv(logins: StudentLogin[], fileName: string, header: string[]) {
   const rows = logins.map((l) =>
-    [l.username, l.password ?? '(existing login, password unchanged)', l.guardian, l.phone, l.children.join(', ')]
+    [l.username, l.password, l.guardian, l.phone, l.children.join(', ')]
       .map(csvCell)
       .join(','),
   )
@@ -47,19 +47,6 @@ interface PanelConfig {
   help: string
 }
 
-const PARENT_CONFIG: PanelConfig = {
-  title: 'Parent portal logins',
-  summaryUrl: '/parents/summary/',
-  createUrl: '/parents/create-logins/',
-  queryKey: 'parent-login-summary',
-  button: 'Create parent logins',
-  unit: 'guardians',
-  fileName: 'parent-logins.csv',
-  csvHeader: ['Username', 'Temporary password', 'Guardian', 'Phone', 'Students'],
-  columns: ['Guardian', 'Students'],
-  help: 'Parents sign in with the username below and a temporary password, then pay fees online. Students with the same guardian phone share one login.',
-}
-
 const STUDENT_CONFIG: PanelConfig = {
   title: 'Student portal logins',
   summaryUrl: '/students-login/summary/',
@@ -73,25 +60,21 @@ const STUDENT_CONFIG: PanelConfig = {
   help: 'Each student gets a username and a random password, shown once here. They see their results and grade cards and can pay fees online. Only the college office can reset a password.',
 }
 
-export function ParentLoginsPanel() {
-  return <LoginsPanel config={PARENT_CONFIG} />
-}
-
 export function StudentLoginsPanel() {
   return <LoginsPanel config={STUDENT_CONFIG} />
 }
 
-/** Principal/admin tool: give each family or student a portal login. */
+/** Principal's tool: give each student a portal login. */
 function LoginsPanel({ config }: { config: PanelConfig }) {
   const queryClient = useQueryClient()
-  const [result, setResult] = useState<ParentLoginResult | null>(null)
+  const [result, setResult] = useState<StudentLoginResult | null>(null)
 
   const summary = useQuery({
     queryKey: [config.queryKey],
-    queryFn: ({ signal }) => apiFetch<ParentLoginSummary>(config.summaryUrl, { signal }),
+    queryFn: ({ signal }) => apiFetch<StudentLoginSummary>(config.summaryUrl, { signal }),
   })
   const create = useMutation({
-    mutationFn: () => apiFetch<ParentLoginResult>(config.createUrl, { method: 'POST' }),
+    mutationFn: () => apiFetch<StudentLoginResult>(config.createUrl, { method: 'POST' }),
     onSuccess: (r) => {
       setResult(r)
       queryClient.setQueryData([config.queryKey], r)
@@ -115,8 +98,7 @@ function LoginsPanel({ config }: { config: PanelConfig }) {
                 ? `${s.linked.toLocaleString('en-IN')} of ${s.students.toLocaleString('en-IN')} students have a login. ` +
                   (s.waiting_for_login
                     ? `${s.waiting_for_login.toLocaleString('en-IN')} are waiting for one. `
-                    : 'Nobody is waiting. ') +
-                  (s.no_phone ? `${s.no_phone.toLocaleString('en-IN')} have no guardian phone number, so cannot get one.` : '')
+                    : 'Nobody is waiting. ')
                 : 'Loading…'}
             </p>
             <p className="mt-0.5 text-xs text-muted-foreground">{config.help}</p>
@@ -146,7 +128,7 @@ function LoginsPanel({ config }: { config: PanelConfig }) {
                 <strong>Save these passwords now.</strong> They are shown only this once and cannot be
                 looked up later. Download the sheet and hand each person their own row.
                 {result && result.waiting_for_login > 0 &&
-                  ` ${result.waiting_for_login} families are still waiting: click the button again for the next batch.`}
+                  ` ${result.waiting_for_login} students are still waiting: click the button again for the next batch.`}
               </AlertDescription>
             </Alert>
             <div>
@@ -170,7 +152,7 @@ function LoginsPanel({ config }: { config: PanelConfig }) {
                       <TableCell className="font-mono text-xs">{l.username}</TableCell>
                       <TableCell className="font-mono text-xs">{l.password}</TableCell>
                       <TableCell className="hidden md:table-cell">{l.guardian || '—'}</TableCell>
-                      <TableCell>{config === STUDENT_CONFIG ? l.phone : l.children.join(', ')}</TableCell>
+                      <TableCell>{l.phone}</TableCell>
                     </TableRow>
                   ))}
                 </TableBody>

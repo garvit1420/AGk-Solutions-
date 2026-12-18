@@ -42,8 +42,8 @@ class UploadTests(APITestCase):
         for roll in (1, 2, 3):
             st = Student.objects.create(school=s, admission_number=f"A-{roll}", first_name=f"Kid{roll}")
             cls.enrolments.append(Enrolment.objects.create(school=s, student=st, academic_year=year, section=cls.section, roll_number=roll))
-        cls.teacher = User.objects.create_staff_user(school=s, role=Role.SUBJECT_TEACHER, short_username="math", password=PASSWORD)
-        cls.other_teacher = User.objects.create_staff_user(school=s, role=Role.SUBJECT_TEACHER, short_username="eng", password=PASSWORD)
+        cls.teacher = User.objects.create_staff_user(school=s, role=Role.PRINCIPAL, short_username="math", password=PASSWORD)
+        cls.other_teacher = User.objects.create_staff_user(school=s, role=Role.TEACHER, short_username="eng", password=PASSWORD)
         TeacherAssignment.objects.create(school=s, academic_year=year, teacher=cls.teacher, section=cls.section, subject=subject)
 
     def sheet(self, rows, name="marks.xlsx"):

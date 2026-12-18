@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from apps.audit.models import AuditLog
 
-from .models import StudentWeakness, StudyAnalysis
+from .models import AnalysisBatch, StudentWeakness, StudyAnalysis
 from .pipeline import norm
 
 
@@ -14,12 +14,16 @@ from .pipeline import norm
 def release(analyses, teacher):
     """Releases those that are finished and unreleased; returns how many.
 
+    A copy-checking run has marks and no feedback, so it is never released.
+
     The student's long-term weak topics are updated here, not when the model
     answers, so nothing a teacher has not seen is remembered.
     """
     now = timezone.now()
     count = 0
     for analysis in analyses:
+        if analysis.batch and analysis.batch.kind == AnalysisBatch.Kind.MARKING:
+            continue
         changed = StudyAnalysis.objects.filter(pk=analysis.pk, status=StudyAnalysis.Status.DONE).update(
             status=StudyAnalysis.Status.RELEASED, released_at=now, released_by_teacher=teacher,
             updated_at=now,

@@ -4,8 +4,9 @@ Stages: render, extract_questions, extract_answers, evaluate, aggregate. Each
 writes a ``StudyAnalysisStep`` row. Before every model call the run checks for
 cancellation, its time limit and its call limit.
 
-Privacy: prompts carry the subject name and the documents, never the student's
-name, roll number or department. Nothing here writes marks or results.
+Privacy: prompts carry the subject name, the documents and what the teacher typed,
+never the student's name, roll number or department. Nothing here writes marks or
+results.
 """
 
 import json
@@ -13,7 +14,7 @@ import logging
 import re
 from contextlib import contextmanager
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 
 from django.db import transaction
 from django.utils import timezone
@@ -23,9 +24,9 @@ from pydantic import ValidationError
 from apps.audit.models import AuditLog
 from apps.core.settings_registry import load_settings
 
-from . import files, render
+from . import files, ocr, render
 from .llm import provider as providers
-from .models import AnalysisBatch, StudentWeakness, StudyAnalysis, StudyAnalysisStep
+from .models import AnalysisBatch, StudentWeakness, StudyAnalysis, StudyAnalysisStep, StudyUpload
 from .schemas import AggregateOut, AnswersOut, EvaluationOut, QuestionsOut
 
 logger = logging.getLogger(__name__)
@@ -36,7 +37,12 @@ TEMPLATES = Environment(
     autoescape=False,  # plain-text prompts, not HTML
 )
 ATTEMPTS = 3  # the first try plus two retries
+# A free AI plan allows only so much a minute, so a batch has to wait its turn. A
+# longer wait than this means the day's allowance is gone.
+MAX_RATE_WAIT = 120
+MAX_TOTAL_WAIT = 900
 MAX_TEXT = 20000
+OCR_SIDE = 2500  # Tesseract needs larger pages than a vision model
 ESTIMATE_NOTICE = "Marks are estimates, not the teacher's marks."
 
 
@@ -59,8 +65,11 @@ class Run:
         self.deadline = monotonic() + config["analysis.run_timeout_s"]
         self.calls = 0
         self.seq = 0
+        self.waited = 0
         self.provider = None
-        self.system = TEMPLATES.get_template("system.j2").render(subject=analysis.subject.name)
+        self.system = TEMPLATES.get_template("system.j2").render(
+            subject=analysis.subject.name, ocr=config["ai.ocr"]
+        )
 
     def update(self, **values):
         """Writes by query, so a deleted row is never recreated."""
@@ -97,6 +106,31 @@ class Run:
             status=StudyAnalysisStep.Status.DONE, detail=detail or None, finished_at=timezone.now()
         )
 
+    def pause(self, seconds):
+        """Sits out a rate limit. The wait does not count against the time limit."""
+        self.waited += seconds
+        self.deadline += seconds
+        until = monotonic() + seconds
+        while (left := until - monotonic()) > 0:
+            self.check()
+            sleep(min(2, left))
+
+    def send(self, user, images, schema):
+        while True:
+            self.check()
+            try:
+                return self.provider.generate_json(
+                    self.system,
+                    user,
+                    images,
+                    schema.model_json_schema(),
+                    timeout=max(1, min(120, self.deadline - monotonic())),
+                )
+            except providers.RateLimited as exc:
+                if exc.wait > MAX_RATE_WAIT or self.waited + exc.wait > MAX_TOTAL_WAIT:
+                    raise
+                self.pause(exc.wait)
+
     def ask(self, template, schema, images=(), **context):
         """One validated reply, retrying twice with the error appended."""
         prompt = TEMPLATES.get_template(template).render(**context)
@@ -111,13 +145,7 @@ class Run:
             if error:
                 user += f"\n\nYour previous reply was rejected: {error}\nReply again with valid JSON only."
             try:
-                reply = self.provider.generate_json(
-                    self.system,
-                    user,
-                    list(images),
-                    schema.model_json_schema(),
-                    timeout=max(1, min(120, self.deadline - monotonic())),
-                )
+                reply = self.send(user, list(images), schema)
                 return schema.model_validate(reply)
             except providers.BadJSON as exc:
                 error = str(exc)
@@ -136,16 +164,44 @@ def _question_key(number):
     return re.sub(r"[^a-z0-9]", "", number.lower().removeprefix("q"))
 
 
+def read_file(data, mime, use_ocr, check=lambda: None):
+    """The page images of one file and the text read from it."""
+    images, text = render.to_images(data, mime, max_side=OCR_SIDE if use_ocr else render.MAX_SIDE)
+    # With OCR every page is read from its image: a scanner's watermark can give a
+    # PDF a text layer that holds none of the writing.
+    if use_ocr:
+        read = []
+        for _, image in images:
+            check()
+            read.append(ocr.read(image))
+        text = "\n\n".join(part for part in read if part)
+    return images, (text or "")[:MAX_TEXT]
+
+
 def _load_pages(run, detail):
     pages = {"question_paper": ([], []), "answer_sheet": ([], [])}
     shared = run.analysis.batch.uploads.all() if run.analysis.batch_id else []
+    use_ocr = run.config["ai.ocr"]
     for upload in [*shared, *run.analysis.uploads.order_by("kind", "sequence")]:
-        images, text = render.to_images(files.read(upload), upload.mime)
+        if upload.text_reviewed:
+            # The teacher's text stands in for the file.
+            images, text = [], upload.extracted_text
+        else:
+            images, text = read_file(files.read(upload), upload.mime, use_ocr, run.check)
+            StudyUpload.objects.filter(pk=upload.pk).update(extracted_text=text)
         pages[upload.kind][0].extend(images)
         if text:
             pages[upload.kind][1].append(text)
     for kind, (images, _) in pages.items():
         detail[f"{kind}_pages"] = len(images)
+    if use_ocr:
+        for kind, (images, text) in pages.items():
+            found = "".join(text)
+            detail[f"{kind}_ocr_chars"] = len(found)
+            if not found:
+                label = kind.replace("_", " ")
+                raise Failed(f"OCR could not read any text in the {label}. Upload a clearer scan.")
+            images.clear()
     return {k: (images, "\n\n".join(text)[:MAX_TEXT]) for k, (images, text) in pages.items()}
 
 
@@ -158,15 +214,19 @@ def _merge(questions, evaluations):
         if evaluation is None:
             rows.append(
                 {"no": q.no, "topic": q.topic, "max_marks": q.max_marks, "est_marks": None,
-                 "verdict": "unanswered", "issue": "This question could not be assessed.", "fix": ""}
+                 "verdict": "unanswered", "issue": "This question could not be assessed.", "fix": "",
+                 "unsure": True}
             )
             continue
         estimate = evaluation.est_marks
         if estimate is not None and q.max_marks is not None:
             estimate = min(estimate, q.max_marks)
+        if estimate is None and evaluation.verdict == "unanswered":
+            estimate = 0
         rows.append(
             {"no": q.no, "topic": q.topic, "max_marks": q.max_marks, "est_marks": estimate,
-             "verdict": evaluation.verdict, "issue": evaluation.issue, "fix": evaluation.fix}
+             "verdict": evaluation.verdict, "issue": evaluation.issue, "fix": evaluation.fix,
+             "unsure": evaluation.unsure or estimate is None}
         )
     return rows
 
@@ -198,11 +258,20 @@ def _execute(run):
                  "answered": bool(answer and answer.answered),
                  "answer": answer.answer_text if answer else ""}
             )
+        batch = analysis.batch
         evaluations = run.ask(
-            "evaluate.j2", EvaluationOut, items=json.dumps(items, ensure_ascii=False)
+            "evaluate.j2", EvaluationOut, items=json.dumps(items, ensure_ascii=False),
+            syllabus=batch.syllabus if batch else "",
+            instructions=batch.instructions if batch else "",
         ).questions
         rows = _merge(questions, evaluations)
         detail["evaluated"] = len(rows)
+
+    # What was read, so the teacher can check each mark against it.
+    read = [{**row, "question": item["question"], "answer": item["answer"]} for row, item in zip(rows, items)]
+    if batch and batch.kind == AnalysisBatch.Kind.MARKING:
+        # Marks only: no advice is written, so that call is not made.
+        return {"questions": read, "improvement_areas": []}
 
     with run.step("aggregate") as detail:
         past = list(
@@ -223,7 +292,10 @@ def _execute(run):
         limitations = [x for x in aggregate.limitations if x != ESTIMATE_NOTICE]
         result = {
             "summary": aggregate.summary,
-            "questions": rows,
+            # The rows above leave the answers out, to keep the last prompt small.
+            "questions": read,
+            "went_well": [p.model_dump() for p in aggregate.went_well],
+            "gaps": [g.model_dump() for g in aggregate.gaps],
             "topics": [t.model_dump() for t in aggregate.topics],
             "improvement_areas": [a.model_dump() for a in areas],
             "confidence": aggregate.confidence,
@@ -302,7 +374,7 @@ def run_analysis(analysis_id):
         return
     except Cancelled:
         status = StudyAnalysis.Status.CANCELLED
-    except (Failed, providers.ProviderError, providers.BadJSON) as exc:
+    except (Failed, ocr.OCRError, providers.ProviderError, providers.BadJSON) as exc:
         status, error = StudyAnalysis.Status.FAILED, str(exc)[:300]
     except Exception:
         logger.exception("Study analysis %s crashed", analysis_id)

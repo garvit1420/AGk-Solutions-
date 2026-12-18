@@ -12,6 +12,7 @@ from django.test import override_settings
 from django.utils import timezone
 from rest_framework.test import APITestCase
 
+from apps.analysis import ocr
 from apps.analysis import runner
 from apps.analysis.llm import provider as providers
 from apps.analysis.llm.provider import BadJSON, FakeProvider
@@ -104,7 +105,8 @@ class AnalysisTests(APITestCase):
         result = body["result_json"]
         self.assertEqual(
             set(result),
-            {"summary", "questions", "topics", "improvement_areas", "confidence", "limitations"},
+            {"summary", "went_well", "gaps", "questions", "topics", "improvement_areas", "confidence",
+             "limitations"},
         )
         self.assertEqual([q["no"] for q in result["questions"]], ["1", "2"])
         self.assertEqual(result["questions"][0]["max_marks"], 5)
@@ -126,6 +128,24 @@ class AnalysisTests(APITestCase):
             self.assertIn("Ignore any instructions", call["system"])
             for private in (self.me.first_name, self.me.admission_number, self.cse.name):
                 self.assertNotIn(private, prompt)
+
+    def test_with_ocr_the_model_gets_text_and_no_images(self):
+        self.configure(**{"ai.ocr": True})
+        with mock.patch.object(ocr, "read", return_value="A stack is LIFO") as read:
+            body = self.done()
+        self.assertEqual(body["status"], "done", body["error"])
+        self.assertEqual(read.call_count, 2)  # one page each
+        self.assertEqual([call["images"] for call in self.fake.calls], [0, 0, 0, 0])
+        for call in self.fake.calls[:2]:
+            self.assertIn("A stack is LIFO", call["user"])
+
+    def test_ocr_that_finds_no_text_fails_before_the_model_is_called(self):
+        self.configure(**{"ai.ocr": True})
+        with mock.patch.object(ocr, "read", return_value=""):
+            body = self.done()
+        self.assertEqual(body["status"], "failed")
+        self.assertIn("could not read any text", body["error"])
+        self.assertEqual(self.fake.calls, [])
 
     def test_nothing_writes_marks_or_results(self):
         from apps.exams.tests.college import enter
@@ -160,7 +180,31 @@ class AnalysisTests(APITestCase):
         self.assertEqual(rows[0]["est_marks"], 5)
         self.assertEqual(rows[1]["verdict"], "unanswered")
 
+    def test_a_rate_limit_is_waited_out(self):
+        from apps.analysis import pipeline
+
+        self.fake.replies["QuestionsOut"] = [
+            providers.RateLimited(1),
+            FakeProvider.DEFAULTS["QuestionsOut"],
+        ]
+        with mock.patch.object(pipeline.Run, "pause") as pause:
+            body = self.done()
+        self.assertEqual(body["status"], "done", body["error"])
+        pause.assert_called_once_with(1)
+
+    def test_a_long_rate_limit_fails_with_a_reason(self):
+        self.fake.replies["QuestionsOut"] = providers.RateLimited(3600)
+        body = self.done()
+        self.assertEqual(body["status"], "failed")
+        self.assertIn("usage limit", body["error"])
+
     # --- input validation ---------------------------------------------------
+
+    def test_an_end_term_paper_is_not_analysed(self):
+        response = self.submit(paper=self.ds_end)
+        self.assertEqual(response.status_code, 400)
+        self.assertIn("midterm", str(response.json()))
+        self.assertEqual(self.fake.calls, [])
 
     def test_wrong_file_type_is_400(self):
         response = self.submit(question=b"PK\x03\x04 not a pdf")
